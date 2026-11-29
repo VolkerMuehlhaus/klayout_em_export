@@ -19,14 +19,14 @@
 
 ## Status
 
-Version 0.4.0, in active development. SG13CMOS5L works like SG13G2. Ports, the export and the checks work with any
+Version 0.5.0, in active development. SG13CMOS5L works like SG13G2. Ports, the export and the checks work with any
 gds2palace or gds2openEMS stackup; device recognition needs a [technology module](doc/ARCHITECTURE.md#technologies).
 
 | To use | You need |
 | --- | --- |
 | EM export, device replacement, Create Circuit | gds2palace 0.9.3 or newer, setupEM 0.16 or newer (both on PyPI), snp2le |
 | openEMS models | gds2openEMS, with an openEMS stackup; the model script is written by hand from the export |
-| Thermal (experimental) | gds2palace 0.9.4 or newer, setupEM 0.17 or newer (both on PyPI); gds2palace 0.10.0 for the stackups with heat target layers |
+| Thermal (experimental) | gds2palace 0.9.4 or newer, setupEM 0.17 or newer (both on PyPI); gds2palace 0.10.0 for the stackups with heat target layers, 0.13.0 for the resistors' polysilicon heads |
 | Export again into a setupEM that is already open | Unreleased: branch `klayout-handover` of [setupEM](https://github.com/volkermuehlhaus-claude/setupEM/tree/klayout-handover) |
 | Port walls, split regions (pieces) | gds2palace 0.10.1 or newer, setupEM 0.18.1 or newer (both on PyPI) |
 | Ctrl+S in setupEM saving into the export's `.simcfg` (Open in setupEM) | setupEM 0.18.4 or newer |
@@ -36,7 +36,10 @@ gds2palace or gds2openEMS stackup; device recognition needs a [technology module
 
 1. [KLayout](https://www.klayout.de) 0.29 or newer (tested: 0.29.4 on Windows, 0.30.12 on Linux) with the
    [IHP SG13G2 PDK](https://github.com/IHP-GmbH/IHP-Open-PDK).
-2. `pip install setupEM snp2le` in a Python environment. Palace runs on Linux, see gds2palace.
+2. setupEM with gds2palace and the Palace solver: the [install script of gds2palace](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/tree/main/scripts)
+   (Linux, or Windows with Palace in WSL) sets up all three. Then `pip install snp2le` in that Python environment,
+   for Create Circuit. By hand instead: `pip install setupEM snp2le`, and Palace on Linux as described for
+   gds2palace.
 3. The plug-in, from KLayout's package manager: **Tools > Manage Packages**, tab **Install New Packages**, select
    **klayout_em_export**, mark it for installation and press **Apply**; restart KLayout. Updates come in the tab
    **Update Packages**.
@@ -82,6 +85,8 @@ Open the cascode `examples/cascode/cascode.gds` and go through the panel from to
 - [Cascode test report](doc/test_cascode_wrapper/README.md): from layout to circuit, with results.
 - [Architecture](doc/ARCHITECTURE.md): modules, data formats and design decisions.
 - [AGENTS.md](AGENTS.md): working rules, tests and KLayout pitfalls for development.
+- [Which tool for what](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/doc/toolchain_overview.md):
+  the other tools around this plug-in, from setupEM and the solver workflows to result plots and circuit models.
 
 ## Known limits
 

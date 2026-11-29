@@ -17,7 +17,8 @@ from .pipeline import EM_REGION, META_GROUND, META_OUTPUT, META_STACKUP, export_
 from .ports import DIRECTIONS, PROP_KEY, PortSettings, check_ports, collect_ports, ports_of, settings_of
 from .selection import Selection
 from .simcfg import em_export_purposes, own_setup_files
-from .stackup import Stackup
+from .layers import polygon_at, region as layer_region
+from .stackup import Stackup, key_text
 from .thermal import describe_markers, export_thermal, heat_sources, heat_target, marker_preview, target_names
 
 # remembered choices; KLAYOUT_EM_EXPORT_SETTINGS moves the file (the tests use their own, never the user's)
@@ -286,18 +287,28 @@ def mark_ground():
             skipped += 1
             continue
         info = layout.get_info(obj.layer)
-        if info.layer not in traced or info.datatype != 0:
+        # the stackup layers read from these shapes: the drawn one, and the derived metals computed from them (a
+        # shape on the 8/0 frame counts for Metal1 = 8/0 NOT 8/24)
+        keys = [k for k in [stackup.key_of(info.layer, info.datatype)] + stackup.derived_keys_of(info.layer, info.datatype)
+                if k in traced]
+        if not keys:
             skipped += 1
             continue
         shapes += 1
-        polygon = obj.shape.polygon.transformed(obj.trans())
+        drawn = pya.Region(obj.shape.polygon.transformed(obj.trans()))
         if region is not None:                          # its part in the EM region box, if it has one
-            for part in (pya.Region(polygon) & region).each():
-                polygon = part.dup()
-                break
-        inside = polygon.decompose_trapezoids()[0].bbox().center()    # a trapezoid is convex: its center is inside
-        if (info.layer, inside) not in seeds:           # marking the same shape again adds nothing
-            seeds.append((info.layer, inside))
+            drawn = (drawn & region) if not (drawn & region).is_empty() else drawn
+        for key in keys:
+            part = drawn
+            if key in stackup.derived_spec:             # the derived metal inside the shape (not in a slit)
+                computed = layer_region(layout, cv.cell, stackup, key, drawn.bbox())
+                part = drawn & computed if computed is not None else pya.Region()
+            polygon = next((p.dup() for p in part.each()), None)
+            if polygon is None:
+                continue
+            inside = polygon.decompose_trapezoids()[0].bbox().center()    # a trapezoid is convex: its center is inside
+            if (key, inside) not in seeds:              # marking the same shape again adds nothing
+                seeds.append((key, inside))
     if not shapes:
         pya.MessageBox.warning("EM Export", "Select one or more metal shapes of the ground first (shapes, not "
                                "instances; on the stackup's wiring layers).", pya.MessageBox.Ok)
@@ -307,26 +318,17 @@ def mark_ground():
 
 
 def _shapes_at_point(layout, cell, stackup, point):
-    """[(GDS layer, name, polygon in cell coordinates)] of the traced metals with a shape containing point (Point
+    """[(layer key, name, polygon in cell coordinates)] of the traced metals with a shape containing point (Point
     in dbu), through the hierarchy of cell, top metal first; one shape per metal."""
     from .connectivity import wiring
     traced = wiring(stackup)[0]
     out = []
     for l in stackup.layers:
-        if l.layer not in traced:
+        if l.key not in traced:
             continue
-        li = layout.find_layer(l.layer, 0)
-        if li is None:
-            continue
-        it = cell.begin_shapes_rec_touching(li, pya.Box(point, point))
-        while not it.at_end():
-            shape = it.shape()
-            if not shape.is_text() and shape.polygon is not None:
-                polygon = shape.polygon.transformed(it.trans())
-                if polygon.inside(point):
-                    out.append((l.layer, l.name, polygon))
-                    break
-            it.next()
+        polygon = polygon_at(layout, cell, stackup, l.key, point)     # a derived metal computed from its operands
+        if polygon is not None:
+            out.append((l.key, l.name, polygon))
     return out
 
 
@@ -378,19 +380,15 @@ def mark_ground_at(layout, cell, stackup, point):
 def unmark_ground_at(layout, cell, stackup, point):
     """Remove the ground marks that lie in the shapes drawn at point (Point in dbu): the marks of a shape you
     marked by a click or by Mark Selected. Returns the names of the metals unmarked."""
-    names = {l.layer: l.name for l in stackup.layers}
+    names = stackup.names()
     kept, removed = [], []
+    at_point = {}                       # layer key -> the polygon at the click (computed once per layer)
     for layer, seed in ground_seeds(layout):
-        li = layout.find_layer(layer, 0)
-        hit = False
-        if li is not None:
-            it = cell.begin_shapes_rec_touching(li, pya.Box(point, point))
-            while not it.at_end() and not hit:
-                shape = it.shape()
-                hit = not shape.is_text() and shape.polygon is not None and shape.polygon.transformed(it.trans()).inside(seed)
-                it.next()
+        if layer not in at_point:
+            at_point[layer] = polygon_at(layout, cell, stackup, layer, point)
+        hit = at_point[layer] is not None and at_point[layer].inside(seed)
         if hit:
-            removed.append(names.get(layer, str(layer)))
+            removed.append(names.get(layer, key_text(layer)))
         else:
             kept.append((layer, seed))
     if removed:
@@ -422,7 +420,7 @@ def remove_dummy_fill():
         pya.MessageBox.warning("EM Export", "Choose a stackup first.", pya.MessageBox.Ok)
         return
     from .dummyfill import MINCOUNT, remove_dummy_fill as remove
-    names = {l.layer: l.name for l in stackup.layers}
+    names = stackup.names()
     _status("Removing dummy fill...", 0)
     backup_original(layout)
     view.transaction("Remove dummy fill")
@@ -434,7 +432,7 @@ def remove_dummy_fill():
         pya.MessageBox.info("EM Export", f"No dummy fill found in {cv.cell.name}: no floating shapes on a stackup "
                             f"metal that repeat {MINCOUNT} times or more.", pya.MessageBox.Ok)
         return
-    lines = [f"{names.get(l, l)} ({l}/{d}): {n}" for (l, d), n in sorted(removed.items())]
+    lines = [f"{names.get(stackup.key_of(l, d), names.get(l, l))} ({l}/{d}): {n}" for (l, d), n in sorted(removed.items())]
     pya.MessageBox.info("EM Export", f"Removed {sum(removed.values())} dummy fill shapes from {cv.cell.name}" +
                         (f" ({cells} empty fill cells deleted)" if cells else "") + ":\n" + "\n".join(lines) +
                         "\n\nFill is a floating shape on a stackup metal (no via, label, port or device touching "
@@ -1003,8 +1001,8 @@ class ExportDialog(pya.QDialog):
         if shapes_only:
             self.completed = self.selection.completed(self.stackup)
             ports = ports_of(self.em_layout, self.cell, self.completed.ports, stackup=self.stackup)
-            names = {l.layer: l.name for l in self.stackup.layers}
-            added = [f"{n} {names.get(layer, layer)}" for layer, n in sorted(self.completed.added_vias.items())]
+            names = self.stackup.names()
+            added = [f"{n} {names.get(layer, key_text(layer))}" for layer, n in sorted(self.completed.added_vias.items())]
             if self.completed.added_ports:
                 added.append(f"{self.completed.added_ports} port shape(s)")
             if self.completed.added_patches:
@@ -1319,12 +1317,15 @@ class ThermalExportDialog(pya.QDialog):
         self.stackup_label.setToolTip(tip)
         technology = layout_technology(self.em_layout)[0]
         try:
-            target = heat_target(self.stackup, technology)
-        except ValueError as e:
+            sources = heat_sources(self.em_layout, self.cell, self.stackup, technology, self.box)
+        except ValueError as e:     # devices in the region, but the stackup has no layer for their heat sources
             self.sources.setText(_marked(ERROR, "no layer for the heat sources"))
             self.sources.setToolTip(str(e))
             return
-        sources = heat_sources(self.em_layout, self.cell, self.stackup, technology, self.box)
+        try:
+            target = heat_target(self.stackup, technology)
+        except ValueError:
+            target = None           # no devices, so no such layer needed
         self.export_button.setEnabled(True)
         kinds, origin, left_out = marker_preview(self.em_layout, self.cell, self.stackup, self.box,
                                                  self.layout_file, native_path(self.output.text.strip()), technology)
@@ -1343,7 +1344,8 @@ class ThermalExportDialog(pya.QDialog):
             parts.append(f"{len(cut)} cut by the region")
         if unset:
             parts.append(_count(len(unset), "marker") + " without settings")
-        tips = [f"One per device, in the z range of {target_names(sources, target)}; power 0 W until set in "
+        tips = [f"One per device, in the z range of {target_names(sources, target or 'its heat target layer')}; "
+                "power 0 W until set in "
                 "setupThermal."]
         if fallback:
             tips.append("Without heat area, the bounding box is used (a lower peak temperature): " + ", ".join(fallback))

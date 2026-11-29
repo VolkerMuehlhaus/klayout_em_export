@@ -92,8 +92,10 @@ gds2palace stackup.
 - **generic**: no devices; they stay in the EM model as drawn layout. Its ground check leaves out only the known
   technologies' device levels.
 - **IHP SG13G2 and SG13CMOS5L share `ihp_sg13`**: the same library `SG13_dev`, the same pcells (no npn in
-  SG13CMOS5L), the same layer numbers and model libraries (IHP-Open-PDK `dev` branch, November 2026). They differ
-  in the stackup only. A process with a library of its own (e.g. a future SG13Cu) is a technology of its own; it can
+  SG13CMOS5L), the same layer numbers and model libraries. IHP-Open-PDK's `ihp-sg13cmos5l` (main, November 2026)
+  registers its own `SG13_dev` for the KLayout technology `sg13cmos5l`, and its MOSFET, resistor and capacitor
+  pcells are symlinks to SG13G2's code; its layer table is a subset of SG13G2's with the same numbers
+  (`test_cmos5l.py` runs on it). They differ in the stackup only. A process with a library of its own (e.g. a future SG13Cu) is a technology of its own; it can
   import `ihp_sg13`'s terminal finders where its pcells draw the same pins.
 - **Port map**: the export writes `technology`; `tools/spice_wrapper.py` loads `tech/<technology>_circuit.py`. A
   port map without it is from an older export and counts as `ihp_sg13`.
@@ -191,7 +193,8 @@ settings file and opening setupEM / EMStudio, and `cli.py` the request handling.
   everything else (frequencies, mesh, ...) is kept.
 - **`<name>_portmap.json`**: per exported port: `port` (number in the `.simcfg` and `.snp`), `layer`,
   `layout_port`, `layout_layer`, `in_simcfg`, `settings`, and when known `direction`, `device`, `terminal`, `net`,
-  `ground_net`, `signal_layer`. Plus `devices`: pcell and parameters of each replaced device. This file is the
+  `ground_net`, `signal_layer`, `net_name` (the net's label in the layout, `connectivity.net_labels` and
+  `port_net_names`; Create Circuit's pin names). Plus `devices`: pcell and parameters of each replaced device. This file is the
   only link between the `.snp` and the devices for Create Circuit.
 
 ## 6. From EM result to circuit
@@ -237,7 +240,12 @@ resistor of its label value), 1 mH ties per net, 1 µF DC blocks when the `.sNp`
 - **In the z range of a stackup layer per device kind** (`thermal.heat_target`). IHP: `HEAT_TRANSISTOR` (the top
   40 nm of Activ) for transistors and `HEAT_RESISTOR` (a 0.16 µm polysilicon body on the field oxide) for
   resistors, the heat target layers of gds2palace's IHP stackups from 0.10.0. A heat source takes only the z range
-  and the material of its target, and nothing is drawn on these layers, so they are in no EM model. A stackup
+  and the material of its target. In EM models nothing is drawn on these layers. The thermal export draws one thing
+  on `HEAT_RESISTOR` (the technology's `UNHEATED_TARGET`): each resistor's poly outside its heated body
+  (`unheated_poly`: GatPoly minus PolyRes minus Cont), unheated, so the body reaches its contacts through poly and
+  not only through oxide. The contact footprints are cut out because the stackup's Cont starts at the Activ level
+  and passes through the poly's height; gds2palace 0.13.0 accepts the contact touching the poly at its walls in a
+  thermal model. A stackup
   without them: `HEAT_TARGET` (IHP: `Activ`, a slab on top of EPI) for every device, as before. The export stops
   if the stackup lacks `HEAT_TARGET` or it has no thickness.
 - **Marker layers from 201 upward**, skipping every layer the stackup uses (also derived and boundary layers),
@@ -344,6 +352,22 @@ all known technologies (`tech.device_level_names`), so it needs no layout. A rul
 lowest conductor is the diffusion in a stackup with front end, but Metal1 in a stackup without it, and nothing in
 the stackup tells the two apart.
 
+Derived conductors and vias are traced too (`Stackup.is_traced_derived`): a designer may compute Metal1 from
+the drawn layers, e.g. 8/0 NOT 8/24 to cut slits, and then the ground is drawn on 8/0. `layers.region` computes a
+derived layer from its operands as gds2palace does, inside the checked box (grown by the Oversize). Derived sheets
+are left out: the SG13G2 resistors sit at the Activ level, where they would hang on Cont and are no wiring.
+The clean-up tools (`dummyfill`, `density`) change drawn shapes, so they work on the layers that hold a derived
+conductor's metal (`Stackup.derived_metal_sources`: 8/0, not the slits on 8/24, which they protect). Whether a
+shape floats is also judged on the computed derived metal (`dummyfill._connected_derived`), and the holes of an OR
+metal on the combined metal (`density._joint_holes`): with 8/0 OR 9/0 neither operand alone shows the connection or
+the hole.
+
+The traced layers are keyed by `stackup.layer_key`: the GDS layer number, or for a layer with a Datatype (stackup
+format 3.2) a number that holds layer and datatype, as gds2palace's layer id. Keyed by the plain number, a metal on
+68/20 and its via on 68/44 would be one layer, and a lookup on datatype 0 would find nothing of either. With IHP
+stackups every key is the layer number, so nothing changes there. `stackup.find_layer(layout, key)` reads a key's
+shapes, `Stackup.key_of(layer, datatype)` maps a selected shape back to its stackup layer.
+
 ### Vias traced as blocks
 
 Tracing tests vias against the growing net, and a large layout has tens of thousands of vias per layer (77k on Via3
@@ -447,7 +471,8 @@ with an empty KLayout home, the repo's `python/` on the path and an output folde
 a FAIL/ERROR line, a traceback or an error exit fails a test, a missing input file only skips it, and
 `test_circuit` runs only with PORTMAP, SNP and PYTHON (an EM result). About 3 minutes. The layouts are in `tests/data`; two large ones are not in the repo, and what
 needs them skips (`tests/testpaths.py`: `KLAYOUT_EM_EXPORT_TESTDATA`, `GDS2PALACE`, `IHP_PDK_ROOT`, `OUT`). The device
-tests need the PDK: `tests/setup_pdk.sh` makes a sparse checkout in `tests/pdk`, `tests/pdk_env.py` loads it.
+tests need the PDK: `tests/setup_pdk.sh` makes a sparse checkout of SG13G2 and SG13CMOS5L in `tests/pdk` (one
+commit for both, since SG13CMOS5L's pcells are SG13G2's code), `tests/pdk_env.py` loads one of them per KLayout run.
 
 | Area | Tests |
 | --- | --- |
@@ -460,7 +485,7 @@ tests need the PDK: `tests/setup_pdk.sh` makes a sparse checkout in `tests/pdk`,
 | Devices | `test_devices.py`, `test_mosfets.py`, `test_resistors.py`, `test_replaced_devices.py` (selection patches, ground voting, moved devices) (PDK needed) |
 | Thermal panel | `test_panel_thermal.py`: the Thermal tab on the cascode: EM steps hidden, the heat sources with the export's layers, names from the LVS database or else the last export, a missing LVS database, the placeholder boundary and a chosen one, the EM region box (PDK and `lvs_cascode` needed) |
 | GUI pieces in batch | `test_panel.py`, `test_reopen.py` (stand-in view, own settings file), `test_open_with.py` (setupEM / EMStudio command line, which stale scripts are reported), `test_backup.py` (backup of the original layout: when, and when not), `test_panel_idle.py` (no checks for a layout without EM setup, Run Checks, a closed panel) |
-| Technologies | `test_technology.py` (choice and generic fallback, SG13CMOS5L stackup, wrapper per port map technology) (PDK needed) |
+| Technologies | `test_technology.py` (choice and generic fallback, SG13CMOS5L stackup, wrapper per port map technology) (PDK needed); `test_cmos5l.py`: SG13CMOS5L with its own PDK library, the MOSFET layout of `test_mosfets.py` plus resistors and the MOS capacitors and varactor (terminals with and without the pins' name properties), replacement, EM and thermal export, the capacitors' circuit lines |
 | Create Circuit | `test_circuit.py` (needs a Python with snp2le), `tests/simulators/` (Docker, Linux) |
 | Physics checks | `tests/resistor_palace/` (Palace), `doc/test_cascode_wrapper`, `doc/test_cascode_epi_tie` |
 | Example exports | `run_cascode_export.py`, `run_cascode_epitie_export.py`, `run_mpa_core_export.py` (through `pipeline.export_em`, as the GUI) |

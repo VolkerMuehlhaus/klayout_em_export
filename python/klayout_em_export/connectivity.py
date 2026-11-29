@@ -18,6 +18,8 @@ inductor winding grounded at its far end, a grounded stub) is a DC path, but no 
 import pya
 
 from .ports import device_of
+from .layers import region as stackup_region
+from .stackup import split_key
 from .tech import device_level_names
 
 OTHER_NETS_LIMIT = 300              # count the separate other nets only up to this many polygons
@@ -26,29 +28,28 @@ NEAR_UM = 10.0                      # neighbourhood of a port or cut (µm, at le
 
 
 def wiring(stackup):
-    """(metal layers {GDS layer: name}, connections [(via layer, layer below, layer above)]) that are traced."""
+    """(metal layers {layer key: name}, connections [(via key, key below, key above)]) that are traced. A layer key
+    is the GDS layer number, or for a stackup layer with a Datatype a number that holds both (stackup.layer_key):
+    a metal on 68/20 and its via on 68/44 are two layers. A derived conductor or via (Metal1 = 8/0 NOT 8/24) is
+    traced too, computed from its operands (layers.region)."""
     device_level = device_level_names()      # see the module doc
-    metals = {l.layer: l.name for l in stackup.layers
-              if l.kind == "conductor" and l.layer not in stackup.derived and l.name not in device_level}
+    metals = {l.key: l.name for l in stackup.layers
+              if l.kind == "conductor" and stackup.is_traced(l) and l.name not in device_level}
     connections = []
     for via, (below, above) in stackup.via_neighbors().items():
-        if len(below) == 1 and len(above) == 1 and below[0].layer in metals and above[0].layer in metals:
-            connections.append((via, below[0].layer, above[0].layer))
+        if len(below) == 1 and len(above) == 1 and below[0].key in metals and above[0].key in metals:
+            connections.append((via, below[0].key, above[0].key))
     return metals, connections
 
 
-def layer_regions(layout, cell, layers, box=None, datatype=0):
-    """{GDS layer: merged Region} of the given layers in cell, clipped to box (Box in dbu) if given."""
+def layer_regions(layout, cell, layers, box=None, datatype=0, stackup=None):
+    """{layer key: merged Region} of the given layers (keys) in cell, clipped to box (Box in dbu) if given. A layer
+    with a Datatype is read from it, the others from datatype; with the stackup, a derived layer is computed from
+    its operands."""
     out = {}
     for layer in layers:
-        li = layout.find_layer(layer, datatype)
-        if li is None:
-            continue
-        region = pya.Region(cell.begin_shapes_rec(li) if box is None else cell.begin_shapes_rec_touching(li, box))
-        if box is not None:
-            region &= pya.Region(box)
-        region.merge()
-        if not region.is_empty():
+        region = stackup_region(layout, cell, stackup, layer, box, datatype)
+        if region is not None and not region.is_empty():
             out[layer] = region
     return out
 
@@ -156,18 +157,19 @@ def _touches(net, layer, region):
 
 class GroundCheck:
     def __init__(self):
-        self.net = {}               # {GDS layer: Region} of the ground net
-        self.names = {}             # GDS layer -> stackup name
+        self.net = {}               # {layer key: Region} of the ground net
+        self.names = {}             # layer key -> stackup name
         self.source = ""            # how the ground was found
         self.ports = []             # numbers of the via ports that reach the ground net
         self.via_ports = []         # numbers of all via ports with settings
         self.pieces = 1             # separate ground pieces (marked shapes that do not connect in the region)
         self.other_polygons = 0     # metal polygons not in the ground net
         self.other_nets = None      # number of separate other nets, None if not counted (too many polygons)
-        self.metals = {}            # {GDS layer: merged Region} of the traced metals in the region
-        self.vias = {}              # {GDS layer: Region} of the vias between them, as blocks (via_blocks)
-        self.connections = []       # [(via layer, layer below, layer above)]
+        self.metals = {}            # {layer key: merged Region} of the traced metals in the region
+        self.vias = {}              # {layer key: Region} of the vias between them, as blocks (via_blocks)
+        self.connections = []       # [(via key, key below, key above)]
         self.shorted = []           # numbers of via ports whose two ends are on the same net (a short circuit)
+        self.stackup = None         # the stackup checked, for derived layers (layers.region)
 
     def summary(self):
         if not self.net:
@@ -206,37 +208,29 @@ def shorted_ports(metals, vias, connections, port_ends, windows):
     return out
 
 
-def _seed(layout, cell, layer, point, box):
+def _seed(layout, cell, layer, point, box, stackup=None):
     """Region that a ground mark (a point in the marked shape) starts from: the point; or, if the point lies outside
-    box (the region checked), the drawn shapes at the point, cut to box - a mark is one point in a shape that may
-    reach far beyond the region (a ground plane)."""
+    box (the region checked), the shape at the point, cut to box - a mark is one point in a shape that may reach far
+    beyond the region (a ground plane)."""
     at = pya.Box(point, point).enlarged(1, 1)
     if box is None or box.contains(point):
         return pya.Region(at)
-    li = layout.find_layer(layer, 0)
-    if li is None:
-        return pya.Region()
-    shapes = pya.Region()
-    it = cell.begin_shapes_rec_touching(li, at)
-    while not it.at_end():
-        if not it.shape().is_text():
-            polygon = it.shape().polygon.transformed(it.trans())
-            if polygon.inside(point):
-                shapes.insert(polygon)
-        it.next()
-    return shapes & pya.Region(box)
+    from .layers import polygon_at
+    polygon = polygon_at(layout, cell, stackup, layer, point)
+    return pya.Region() if polygon is None else pya.Region(polygon) & pya.Region(box)
 
 
 def check_ground(layout, cell, stackup, box=None, seeds=(), ports=None):
-    """Ground net in cell (clipped to box, Box in dbu). seeds: [(GDS layer, Point)] marked ground shapes; without
+    """Ground net in cell (clipped to box, Box in dbu). seeds: [(layer key, Point)] marked ground shapes; without
     them the ground is found from ports ({layer: Port} from ports.collect_ports)."""
     metal_names, connections = wiring(stackup)
-    metals = layer_regions(layout, cell, metal_names, box)
-    vias = layer_regions(layout, cell, [c[0] for c in connections], box)
+    metals = layer_regions(layout, cell, metal_names, box, stackup=stackup)
+    vias = layer_regions(layout, cell, [c[0] for c in connections], box, stackup=stackup)
     for via, below, above in connections:
         if via in vias and below in metals and above in metals:
             vias[via] = via_blocks(vias[via], metals[below], metals[above])
     result = GroundCheck()
+    result.stackup = stackup
     result.names = metal_names
     result.metals, result.vias, result.connections = metals, vias, connections
     port_ends = []                  # (port number, layer, Region of the metal at the port line)
@@ -266,7 +260,7 @@ def check_ground(layout, cell, stackup, box=None, seeds=(), ports=None):
         result.source = f"{len(seeds)} marked shape(s)"
         pieces = []
         for layer, point in seeds:
-            seed = _seed(layout, cell, layer, point, box)
+            seed = _seed(layout, cell, layer, point, box, stackup)
             if any(_touches(piece, layer, seed) for piece in pieces):
                 continue
             piece = flood(metals, vias, connections, {layer: seed})
@@ -328,14 +322,60 @@ def check_ground(layout, cell, stackup, box=None, seeds=(), ports=None):
     return result
 
 
-def port_nets(ports, check):
+def net_labels(layout, cell, layers, datatypes=None):
+    """The net labels drawn in cell: [(text, Point in dbu, layer key)] for the texts on the GDS layer numbers of the
+    given layers (keys of the traced metals) and datatypes (the technology's NET_LABEL_DATATYPES; None: any). Only
+    texts of the cell itself: texts inside subcells are the pin names of devices and pads, not the designer's net
+    names. A text is listed once for each traced metal on its layer number."""
+    by_number = {}
+    for key in layers:
+        by_number.setdefault(split_key(key)[0], []).append(key)
+    out = []
+    for li in layout.layer_indexes():
+        info = layout.get_info(li)
+        if info.layer not in by_number or (datatypes is not None and info.datatype not in datatypes):
+            continue
+        for shape in cell.shapes(li).each(pya.Shapes.STexts):
+            text = shape.text
+            if text.string.strip():
+                for key in by_number[info.layer]:
+                    out.append((text.string.strip(), pya.Point(text.x, text.y), key))
+    return out
+
+
+def port_net_names(ports, nets, regions, labels):
+    """{port layer: net name} for the ports whose net carries a label. nets: port_nets' result, regions: the nets'
+    shapes as port_nets fills them ({net id: {GDS layer: Region}}), labels: net_labels' result. A label names the net
+    whose metal of that layer it sits on. With several different labels on one net, a port takes the nearest."""
+    on_net = {}                 # net id -> [(text, Point)]
+    for text, point, layer in labels:
+        spot = pya.Region(pya.Box(point.x - 1, point.y - 1, point.x + 1, point.y + 1))
+        for net, shapes in regions.items():
+            if layer in shapes and not shapes[layer].interacting(spot).is_empty():
+                on_net.setdefault(net, []).append((text, point))
+                break
+    out = {}
+    for layer, port in ports.items():
+        found = on_net.get(nets[layer][0]) if layer in nets else None
+        if not found:
+            continue
+        bbox = pya.Box()
+        for shape, trans, _ in port.items:
+            bbox += shape.bbox().transformed(trans)
+        center = bbox.center()
+        out[layer] = min(found, key=lambda item: (item[1].distance(center), item[0]))[0]
+    return out
+
+
+def port_nets(ports, check, regions=None):
     """{port layer: (net id, on the ground net, signal layer name or None)} of each port's signal end, from check
     (a GroundCheck of the same region): for a device port its terminal (the other end is the device's REF patch,
     which is not traced); for a port between two metals the end that is not on the ground net, or, if both are and
     they are joined only away from the port (not check.shorted), the smaller metal. The signal layer is None where
     that is ambiguous (a short, or both ends on other nets). Ports on the same net share
     the net id. A circuit wrapper ties them together for DC: a port measures a voltage difference, so the EM model
-    alone does not fix the absolute potential of a device whose ports end on its floating REF patch."""
+    alone does not fix the absolute potential of a device whose ports end on its floating REF patch.
+    regions: a dict that is filled with the nets' shapes, {net id: {GDS layer: Region}} (for port_net_names)."""
     nets = []                   # [{layer: Region}]
     out = {}
 
@@ -373,4 +413,6 @@ def port_nets(ports, check):
             other_is_sheet = any(by_name.get(n) is None for n in s.layer_names())   # e.g. REF_FOR_TRANSISTOR
             known = len(signal) == 1 and (len(ends) == 2 or other_is_sheet)
             out[layer] = (net, ground, name if known else None)
+    if regions is not None:
+        regions.update(enumerate(nets))
     return out

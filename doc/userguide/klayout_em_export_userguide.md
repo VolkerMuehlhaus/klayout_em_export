@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-11-16, plug-in version 0.4.0
+Document version: 2026-11-26, plug-in version 0.5.0
 
 ## Contents
 [What the plug-in does](#what-the-plug-in-does)
@@ -231,7 +231,7 @@ are hard to hide. **EM > Clean Up Layout > Remove Dummy Fill** removes them from
   other datatypes, such as a no-fill area, do not count: they are no metal. It repeats when its size is found at
   least 20 times among the floating shapes. This works for any fill tool, whether the fill is drawn on its own
   datatype or on the drawing datatype, flat or as a cell placed many times.
-- **Drawn metal** (datatype 0) is part of your EM model, so it is treated more carefully: a drawn shape that touches
+- **Drawn metal** (datatype 0, or the datatype the stackup names for the layer) is part of your EM model, so it is treated more carefully: a drawn shape that touches
   a shape of any other datatype, a marker for example, stays.
 - **What stays:** all vias and via arrays (via layers are not searched at all), every shape that a via, a label or a
   port touches, a single floating shape (a shield, a test structure), devices, and the layers that are not metals of
@@ -239,6 +239,9 @@ are hard to hide. **EM > Clean Up Layout > Remove Dummy Fill** removes them from
 - A fill tile cell loses the placements that are fill. If none is left, the cell is deleted.
 - Fill on the drawing datatype is floating metal in the EM model: removing it removes its coupling capacitance. Fill
   on its own datatype is not exported anyway; removing it only cleans up the view.
+- If your stackup computes a metal from drawn layers (Metal1 as 8/0 NOT 8/24), fill is searched on the layer you
+  draw that metal on (8/0). The slits (8/24) are never fill. If the metal is drawn on several layers (Metal1 as
+  8/0 OR 9/0), a shape counts as floating only if the combined metal floats there.
 - Large layouts take a while: about 60 s for 600,000 fill shapes.
 
 ### Cheesed metal and many small shapes
@@ -253,6 +256,9 @@ layout once, before you place ports: **EM > Clean Up Layout > Fill Density Holes
 - **Merge:** then the metal of the current cell is merged into as few polygons as possible. The metal of subcells
   placed at least twice (via stacks, MIM capacitors) is merged in too, and so is the metal of a subcell that holds
   filled holes (a cheesed plane in a cell of its own).
+- For a metal the stackup computes from drawn layers (Metal1 as 8/0 NOT 8/24), the layer you draw it on (8/0) is
+  filled and merged; the slits (8/24) are left as they are. A metal drawn on several layers (8/0 OR 9/0) has its
+  openings found in the combined metal and filled on the first layer (8/0).
 - **What stays:** devices, PDK cells, other subcells, cells that are also placed somewhere else, all vias (the export
   writes every via, and gds2palace corrects the via arrays itself), texts and the plug-in's own marked shapes.
 - A message lists per metal the holes filled and the polygons before and after. On the 60 GHz PA of the examples:
@@ -370,6 +376,10 @@ The buttons:
   the chip's ground plane counts in every part where it enters the box, also where these parts connect only outside
   it. Shift+click removes the marks of the shapes under the click. The status bar names the metals under the
   pointer.
+
+  If your stackup computes a metal from drawn layers (a derived layer, e.g. Metal1 as 8/0 NOT 8/24 to cut slits),
+  mark the shapes you drew: a shape on 8/0 marks Metal1. The plug-in computes Metal1 as gds2palace does, so the
+  slits separate the pieces.
 - **Use Ports**: forget the marks and use the automatic choice again.
 - **Run Checks**: for large regions, and for a layout without EM setup, the checks do not run on every change; press
   it to run them.
@@ -534,6 +544,11 @@ Each device has its own REF patch: the devices' ports must not be connected to e
 
 Resistors (rsil, rppd, rhigh) are replaced the same way, with two ports each, and the PDK resistor model takes
 their place in the circuit.
+
+MOS capacitors and the HV varactor are replaced like transistors: moscap_n (G, SUB) and moscap_p (G, NW) with two
+ports, SVaricap (G1, W, G2) with three. Their capacitance sits in the thin gate oxide, which the EM model does not
+have, so only the PDK model can give it. In the circuit, the varactor's substrate node goes to ground. They get no
+heat source in a thermal export.
 
 ### Why resistors should be replaced too
 
@@ -774,7 +789,11 @@ next release.
 
 ### What is in the circuit
 
-The circuit is one subcircuit. Its pins are the ports that belong to no device: the pads and the bias input. Inside:
+The circuit is one subcircuit. Its pins are the ports that belong to no device: the pads and the bias input. Each
+pin has the name of its net in your layout, here `Cas_out`, `Cas_in` and `Cas_Bias`: the plug-in reads the text
+labels that you placed on the metal (SG13G2: a metal's text or pin layer, e.g. TopMetal2.text) when it exports. A
+pin whose net has no label is called `port<N>`, with N the port number of the export. The first lines of the
+circuit file list each pin with its port number. Inside:
 
 - **the EM model**, with one pin per port;
 - **the PDK transistor models**, each terminal connected directly to its port's pin (npn13G2 with Nx, le, we from
@@ -799,21 +818,26 @@ ngspice example (`--pdk` given, so the model library lines are active):
 
 ```spice
 .include cascode_em_dc_ngspice.cir
+* the circuit: .subckt cascode_em_dc_ngspice Cas_out Cas_in Cas_Bias
 Vcc  vcc 0 2.5
-Lc   vcc port1 1u          ; bias tee at the output
-Cout port1 out 10p
+Lc   vcc Cas_out 1u        ; bias tee at the output
+Cout Cas_out out 10p
 Rl   out 0 50
 Vb   vb 0 0.9
-Lb   vb port2 1u           ; bias tee at the input
+Lb   vb Cas_in 1u          ; bias tee at the input
 Vin  src 0 dc 0 ac 1
 Rs   src in 50
-Cin  in port2 10p
-Vbias port15 0 1.9         ; Cas_Bias
-X1 port1 port2 port15 cascode_em_dc_ngspice
+Cin  in Cas_in 10p
+Vbias Cas_Bias 0 1.9
+X1 Cas_out Cas_in Cas_Bias cascode_em_dc_ngspice
 ```
+
+The pins are connected by their position, in the order of their port numbers, so a testbench written for an
+earlier export, with `port1 port2 port15`, works unchanged.
 
 - **VACASK:** include the `.inc` file. VACASK finds the PDK's models through the PDK's `.vacaskrc.toml`: copy it next
   to your testbench.
+
 - **Spectre:** the PDK include lines are written as comments: replace them with the includes of your SG13G2 PDK
   installation.
 
@@ -823,6 +847,39 @@ X1 port1 port2 port15 cascode_em_dc_ngspice
   (chapter 11). The circuit still works, the DC blocks keep the EM model out of the bias.
 - "the port map has no signal layers (older export)": export again with the current plug-in.
 - snp2le not found: choose the Python of the environment where snp2le is installed.
+
+### Using it in xschem
+
+For ngspice and Xyce, Create Circuit also writes two files for [xschem](https://xschem.sourceforge.io), next to the
+circuit:
+
+- `<name>.sym`: a symbol of the circuit, with one pin per net name. It carries the include of the circuit file, so
+  you only place the symbol: there is nothing to add to the netlist by hand.
+- `<name>_tb.sch`: a starter testbench with the symbol, a label at each pin, the PDK's model library and an
+  operating point analysis. Open it, add your sources and loads, and extend the commands. It is written once: when
+  you create the circuit again, your testbench is kept and only the symbol and the circuit are replaced.
+
+![The starter testbench in xschem: the circuit as a symbol with its pin names, the model library and the commands](images/13_xschem_starter.png)
+
+Start xschem in the folder of these files, with the PDK's settings, as for any IHP SG13G2 schematic (in the
+IIC-OSIC-TOOLS image: `xschem <name>_tb.sch`). **Netlist** and **Simulate** in the top right corner run ngspice.
+
+The cascode with bias tees and two 50 Ohm ports, as a finished example (`examples/cascode/xschem/tb_cascode.sch`):
+ngspice's S-parameter analysis (`sp`) gives S11, S21 and S22 directly, and "load the results" shows them in the
+graphs.
+
+![The cascode testbench in xschem with its results: S21, S11 and S22 from 1 to 200 GHz](images/13_xschem_testbench.png)
+
+ngspice prints the supply current and the gain:
+
+```
+-i(vcc) -i(vbias) = 1.146351e-02
+s21_10g             =  2.16948e+01
+s21_100g            =  7.91200e+00
+```
+
+The model library lines come from the testbench here (`.lib $::SG13G2_MODELS/...`). If you gave Create Circuit the
+PDK folder, the circuit file has them too: remove them in one of the two places.
 
 ## The cascode example: results
 
@@ -910,7 +967,7 @@ Each heat source:
   too cool;
 - gets one power, which Elmer spreads over the device's fingers by their area.
 
-**Resistors:** Resistor temperatures are not validated yet. The heat source is the resistor's polysilicon body, on the oxide that insulates it from the substrate; the heads under the contacts are not part of it. For eight sizes of rhigh, rppd and rsil, the thermal resistance was 1.5 to 2.5 times the value of the PDK's resistor model, and most of the temperature rise is across that oxide. A narrow resistor needs a fine mesh at its heat source, about 0.06 µm; 0.125 µm is enough from about 2 µm width.
+**Resistors:** Resistor temperatures are not validated yet. The heat source is the resistor's polysilicon body, on the oxide that insulates it from the substrate. The polysilicon heads under the contacts are not heated, but they carry heat from the body into the contacts and Metal1: the export draws them on **HEAT_RESISTOR** as plain shapes, without the contacts' footprints (gds2palace 0.13.0 and newer; an older gds2palace stops with "Cont touches another conductor layer"). For a 0.5 × 0.5 µm rhigh the heads lower the thermal resistance by about 40 %, for 4 × 4 µm by about 8 %. Most of the temperature rise is across the oxide below the body, whose thermal conductivity is the least certain input. A narrow resistor needs a fine mesh at its heat source, about 0.06 µm; 0.125 µm is enough from about 2 µm width.
 
 The metal, contacts and vias of the devices stay in the model, since they carry heat away. So does the silicon
 around each npn emitter, which the PDK draws on Activ.mask (1/20), not on Activ: the export keeps datatype 20
@@ -1142,8 +1199,8 @@ It uses that copy only when the layout has none of its own.
 
 ### Limits
 
-- Only the IHP SG13G2 PDK cells are recognized as devices (npn13G2 family, nmos/pmos and their HV and RF variants,
-  rsil, rppd, rhigh).
+- Only the IHP SG13G2 and SG13CMOS5L PDK cells are recognized as devices (npn13G2 family, nmos/pmos and their HV
+  and RF variants, rsil, rppd, rhigh, moscap_n, moscap_p, SVaricap).
 - The 1 mH ties are ideal: the wiring's DC resistance is not in the bias (in the cascode it would lower Icc by about
   6 %).
 - Resistors from static cells (no PDK parameters) become ideal resistors of their label value: no temperature
@@ -1153,9 +1210,13 @@ It uses that copy only when the layout has none of its own.
   width offset and contact end resistance. rhigh and rppd are about 10 % to 13 % low, rsil up to about 2 %
   (chapter 9). A resistor of several segments cannot be replaced yet.
 - The REF patch adds a few fF per transistor when the device is wired directly (chapter 13).
+- MOS capacitors and the varactor in Create Circuit (checked in the IIC-OSIC-TOOLS image of November 2026): ngspice
+  runs both; VACASK runs moscap_n/p, but the PDK's VACASK model of SVaricap does not load; Xyce runs neither (the
+  PDK's Xyce moscap model stops Xyce 7.10, and its Xyce models have no SVaricap). A static MOS capacitor or varactor
+  cell (no pcell context) is not replaced: its label gives no size.
 - A split region's joined result has no coupling between the pieces other than through the lines that cross the
   cuts. Pieces are rectangles; a port wall covers the whole side of its piece, also beyond the cut.
-- Thermal: resistor temperatures are not validated yet: the thermal resistance was 1.5 to 2.5 times the value of the PDK's resistor model (chapter 14).
+- Thermal: resistor temperatures are not validated yet: from 0.5 × 0.5 µm to 4 × 4 µm, the thermal resistance was 0.75 to 1.9 times the value of the PDK's resistor model (chapter 14).
 - Thermal: instance names from LVS are tested with npn transistors and resistors. MOSFETs are supported, but not
   tested yet.
 - Thermal: the temperatures depend directly on the thermal conductivities in the stackup, above all of the

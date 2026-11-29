@@ -20,7 +20,8 @@ from .lvs import assign_names, read_lvs_devices
 from .pieces import outer_ports, piece_ports, split_state
 from .ports import collect_ports, device_of, export_numbering, export_port_numbers, is_complete, port_problems
 from .regions import cuts_of, is_split
-from .thermal import describe_markers, heat_sources, heat_target, marker_layers, marker_preview, target_names
+from .stackup import find_layer as layer_index
+from .thermal import describe_markers, heat_sources, marker_layers, marker_preview, target_names
 
 OK, WARN, ERROR = gui.OK, gui.WARN, gui.ERROR
 COLUMNS = ("#", "Layer", "Port", "Export #", "Status")
@@ -442,10 +443,12 @@ class EMPanel(pya.QWidget):
                    if 201 <= layout.get_info(li).layer <= 299)
 
     def _region_size(self, layout, cell, stackup, clip):
-        layers = wiring(stackup)[0]
+        layers = set()
+        for layer in wiring(stackup)[0]:        # a derived metal counts by its drawn operands
+            layers |= stackup.sources(layer) if layer in stackup.derived_spec else {layer}
         total = 0
         for layer in layers:
-            li = layout.find_layer(layer, 0)
+            li = layer_index(layout, layer)
             if li is not None:
                 total += pya.Region(cell.begin_shapes_rec(li) if clip is None else
                                     cell.begin_shapes_rec_touching(li, clip)).count()
@@ -487,7 +490,9 @@ class EMPanel(pya.QWidget):
             self.devices_detail.setVisible(True)
             return
         devices, unknown = gui.find_layout_devices(layout, cell, stackup, clip)
-        transistors = [d for d in devices if not d.is_resistor]
+        capacitor_pcells = getattr(technology, "CAPACITOR_PCELLS", {})
+        capacitors = [d for d in devices if d.pcell in capacitor_pcells]
+        transistors = [d for d in devices if not d.is_resistor and d.pcell not in capacitor_pcells]
         resistors = [d for d in devices if d.is_resistor]
         self._fill_devices(devices, layout, technology)
         lines = [f"{count} x {qname}: not supported yet" for qname, count in unknown]
@@ -527,6 +532,9 @@ class EMPanel(pya.QWidget):
             parts.append(f"{len(transistors)} transistor(s), {sum(d.replaced for d in transistors)} replaced")
         if resistors:
             parts.append(f"{len(resistors)} resistor(s), {sum(d.replaced for d in resistors)} replaced")
+        if capacitors:
+            parts.append(f"{len(capacitors)} MOS capacitor(s)/varactor(s), {sum(d.replaced for d in capacitors)} "
+                         "replaced")
         if unknown:
             parts.append(f"{sum(c for _, c in unknown)} not supported")
         if touching:
@@ -541,7 +549,7 @@ class EMPanel(pya.QWidget):
         # end resistance, so its R is too low (Palace: rhigh and rppd by 9 to 13 %, see tests/resistor_palace)
         state = (OK if all(d.replaced for d in devices) and not unknown and not touching and not loose and not orphans
                  else WARN)
-        if clip is not None and parts and (transistors or resistors):
+        if clip is not None and parts and (transistors or resistors or capacitors):
             parts[0] = "in the region: " + parts[0]
         self.devices_step.set(state, ", ".join(parts))
 
@@ -866,12 +874,12 @@ class EMPanel(pya.QWidget):
             self._show_boundary(layout, None)
             return
         technology = gui.layout_technology(layout)[0]
+        supported = getattr(technology, "HEAT_TARGET", None) is not None
+        blocked = None          # devices in the region, but the stackup has no layer for their heat sources
         try:
-            target = heat_target(stackup, technology)
+            sources = heat_sources(layout, cell, stackup, technology, box) if supported else []
         except ValueError as e:
-            self.sources_step.set(ERROR, "no layer for the heat sources", str(e))
-            target = False
-        sources = heat_sources(layout, cell, stackup, technology, box) if target else []
+            sources, blocked = [], str(e)
         kinds, origin, _ = marker_preview(layout, cell, stackup, box, gui._layout_file(layout) or None,
                                           gui.native_path(gui.layout_value(layout, gui.META_THERMAL_OUTPUT) or ""),
                                           technology)
@@ -882,15 +890,15 @@ class EMPanel(pya.QWidget):
         names = self._show_names(layout, cell, sources, technology)
         self._fill_sources(layout, technology, sources, layers[1:], names)
         self._show_boundary(layout, layers[0])
-        if target is None:
+        if not supported:
             self.sources_step.set(OK, "no device support for this technology")
-        elif target is False:
-            pass
+        elif blocked:
+            self.sources_step.set(ERROR, "no layer for the heat sources", blocked)
         elif not sources:
             self.sources_step.set(OK if own_sources else WARN, f"no devices{own}" if own_sources else
                                   "no devices in the region: the export has no heat sources", own_tip.strip())
         else:
-            parts = [f"{len(sources)} heat source(s) in {target_names(sources, target)}"]
+            parts = [f"{len(sources)} heat source(s) in {target_names(sources, '')}"]
             fallback = sum(not s.from_pdk for s in sources)
             from_rule = sum(s.how == "rule" for s in sources)
             cut = sum(s.cut for s in sources)

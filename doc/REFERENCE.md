@@ -31,8 +31,9 @@ summary; the arrow shows its details and buttons.
     vertically adjacent metals (from the stackup's z positions). Activ, Cont, resistors and the PEC sheets are left
     out, so a transistor or resistor is an open circuit here. Ground that is joined only outside the region shows
     up as separate pieces.
-- **Devices**: PDK transistors (npn13G2, npn13G2L, npn13G2V, nmos, pmos and their HV and rf variants) and resistors
-  (rsil, rppd, rhigh) found in the cell, and whether they are replaced by ports. Recognized as SG13_dev pcells, or
+- **Devices**: PDK transistors (npn13G2, npn13G2L, npn13G2V, nmos, pmos and their HV and rf variants), resistors
+  (rsil, rppd, rhigh), MOS capacitors (moscap_n, moscap_p) and the HV varactor (SVaricap) found in the cell, and
+  whether they are replaced by ports. Recognized as SG13_dev pcells, or
   as static device cells: exported from Cadence (`<device>_CDNS_<number>`) or saved without pcell context
   (`<device>$<number>`, e.g. after a fill tool). These have the same pins but no parameters: a resistor's value
   comes from its label, an npn's size from its `Ae=Nx*Ny*we*le` label, a MOSFET's w, l and ng from its drawn gates
@@ -128,10 +129,12 @@ In detail:
    - **Clean Up Layout > Remove Dummy Fill** (once, if the layout has fill): removes the dummy metal fill of the
      current cell, one undo step. Process independent, told by what it is, not by datatype or cell names: a shape
      on a conductor or sheet layer of the stackup (any datatype) that floats (merged with the drawn metal of its
-     layer, datatype 0, it touches no via of the stackup, no label, no port and no device or PDK cell; other
-     datatypes such as no-fill markers are no metal and are left out) and whose size repeats at least 20 times
-     among the floating shapes. Drawn metal (datatype 0) is judged more carefully: a drawn shape touching a shape of
-     another datatype stays. Vias and via arrays are never removed: via layers are not searched. A fill tile cell
+     layer, its Datatype in the stackup or else datatype 0, it touches no via of the stackup, no label, no port and
+     no device or PDK cell; other datatypes such as no-fill markers are no metal and are left out) and whose size
+     repeats at least 20 times among the floating shapes. Drawn metal is judged more carefully: a drawn shape
+     touching a shape of another datatype stays. Vias and via arrays are never removed: via layers are not searched,
+     and a datatype that the stackup names for another layer (a via on 68/44 next to the metal on 68/20) is not
+     either. A fill tile cell
      loses the placements that are fill; a cell left empty or unplaced is deleted. On a 60 GHz PA: 68,312 fill
      shapes in about 14 s, on a 180 GHz PA 617,659 (all of its fill, Activ included) in about 60 s.
    - **Clean Up Layout > Fill Density Holes and Merge Metal** (once, before ports): fewer edges to mesh and fewer
@@ -240,6 +243,10 @@ hidden; device replacement is not needed for it). The export writes:
   derives the same rectangles from the device's layers, as the PDK does (npn emitter windows grown by 0.05 µm,
   resistor bodies, MOS gates). Only a device with neither gets its bounding box, which the dialog and the panel
   list;
+- each resistor's polysilicon outside its heated body (the heads under the contacts, without the contacts'
+  footprints) on `HEAT_RESISTOR`, as plain unheated shapes: it joins the body to its contacts. Only with a stackup
+  that has `HEAT_RESISTOR`; needs gds2palace 0.13.0 or newer (an older one rejects the contacts passing through
+  it). The thermal map lists its area per device (`unheated_poly_um2`);
 - Activ.mask (1/20) with Activ: IHP's npn cells draw the silicon around each emitter there. The technology module
   names the datatypes the thermal export always keeps (`THERMAL_PURPOSES`, IHP: 0 and 20), together with those of
   the setupThermal files;
@@ -298,6 +305,45 @@ N-port), and VACASK cannot yet (Touchstone import is planned).
 - Xyce: snp2le's Xyce format (`--format xyce`, newer than snp2le 0.1.20 on PyPI, found through `snp2le convert
   --help`). An older snp2le gives its ngspice format with `noisy=0` removed: then the fit's resistors add noise that
   is not the structure's, and the header notes that noise results are not valid.
+- Derived metals: a derived conductor or via of the stackup (`<DerivedLayers>`, e.g. Metal1 = 8/0 NOT 8/24) is
+  traced like a drawn one, computed from its operands with gds2palace's operations (OR, AND, NOT, XOR folded over
+  the operands, SIZE, then Oversize; KLayout's sizing corners). Ground marks: a selected or clicked shape on an
+  operand (8/0) marks the derived metal, at a point of the derived metal inside the shape (a shape inside a slit
+  marks nothing). The EM Port tool searches a derived metal when one of its operands is visible. Device
+  recognition reads a derived Metal1 from its first operand. Not computed: a derived layer whose Oversize is
+  given by a variable. Derived sheets (resistors) and dielectrics are no wiring. Remove Dummy Fill and Fill
+  Density Holes and Merge Metal work on the drawn layers of a derived conductor (`Stackup.metal_sources`): every
+  operand of OR, the first of NOT, AND and SIZE (8/0), none of XOR. The other operands (the slits on 8/24) and the
+  datatypes any derived layer reads are never fill and are not filled or merged; a shape touching a via of
+  the derived metal is no fill. Operands of derived vias are never searched for fill. A shape on a drawn layer
+  that overlaps a connected polygon of the derived metal (one touched by its via, a label on a source layer, a port
+  or a device) is no fill, even if it floats on its own layer (Metal1 = 8/0 OR 9/0: an 8/0 island joined to a via
+  by 9/0). For OR, the density holes are also looked for in the combined metal and filled on the first operand;
+  not for NOT, AND, XOR, where a hole of the result comes from the operands that cut.
+- Datatype per stackup layer (`Datatype` on `<Layer>` and `<Operand>`, `BoundaryDatatype` on `<Dielectric>`,
+  stackup format 3.2): the export keeps such a layer on exactly that datatype, whatever the export's datatypes
+  are; a layer without one follows the export's datatypes. The checks and tools read such a layer from its
+  datatype too, and a layer without one from datatype 0: ground, nets, short circuits, ports at the region edge,
+  net labels (on the layer number, any datatype the technology allows), the EM Port tool (a visible layer counts
+  by its datatype), ground marks (a selected shape counts if the stackup reads its layer/datatype), Export
+  Selection, Remove Dummy Fill and Fill Density Holes and Merge Metal. Two stackup layers on one GDS layer number
+  stay apart: the plug-in keys each layer by number and datatype (`stackup.layer_key`, as gds2palace's layer id,
+  e.g. 10006800020 for 68/20), also in the ground marks it stores. Device recognition is the technology's (IHP:
+  datatype 0 and the pin datatype 2). An expression as `Datatype` is refused.
+- Pin names: a pin has the label of its net in the layout, else `port<N>` (N: the port number of the export).
+  The export reads the labels: the texts of the exported cell itself (not of its subcells, whose texts are the pin
+  names of devices and pads) on the layer number of a traced metal, with the technology's label datatypes (IHP: 25
+  and 2, a metal's text and pin layers, e.g. TopMetal2.text 134/25; generic: any datatype). A label names the net
+  whose metal it sits on, inside the exported region; with several labels on one net, each port takes the nearest.
+  The port map has it as `net_name`. In the circuit, characters that a node name can't have become `_`, a leading
+  digit gets `p_` in front, two pins with the same name get `_p<N>` behind it, and a label that is the ground node
+  (`gnd`) or one of the wrapper's own node names (`n<N>`, `e<N>`, `port<N>`) is not used. `--numbered-pins` names
+  all pins `port<N>`. The pins are in the order of their port numbers, with or without names.
+- xschem (ngspice and Xyce; `--no-xschem` leaves them out): `<name>.sym`, a symbol with the subcircuit's pins in
+  their order, pins with "out" in the name on the right. Its `spice_sym_def` puts an `.include` of `<name>.cir`,
+  taken from the symbol's own folder, into the netlist. `<name>_tb.sch` is a starter testbench (symbol, a label
+  per pin, the `.lib` lines of the device kinds used with `$::SG13G2_MODELS`, an operating point); it is not
+  overwritten when it exists. Checked with xschem 3.4 and ngspice-47 in the IIC-OSIC-TOOLS image 2026.11.
 - Subcircuit `<name>`: its pins are the ports that belong to no device (pads, bias inputs); each replaced device is
   an instance of its PDK model (npn13G2 with Nx, le, we; MOSFETs with w, l, ng; resistors with w, l), its substrate or
   bulk pin to ground (pmos: to its source). A resistor from a static Cadence cell has no parameters: an ideal resistor

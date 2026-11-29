@@ -106,6 +106,27 @@ for r in rows:
     devices_box += pya.Region(pya.DBox(*r["bbox_um"]).to_itype(dbu))
 check(not (out[(cont, 0)] & devices_box).is_empty(), "the devices' contacts are kept (heat paths)")
 
+# a resistor's polysilicon outside its heated body (the heads under the contacts) is drawn unheated on HEAT_RESISTOR,
+# without the contacts' footprints, so it joins the body to its contacts; other devices get none
+res_rows = [r for r in rows if r["pcell"] in technology.RESISTOR_PCELLS]
+heat_res = st.layer("HEAT_RESISTOR")
+drawn = out.get((heat_res.layer, 0), pya.Region()) if heat_res is not None else pya.Region()
+if has_targets:
+    check(res_rows and all(r["unheated_poly_um2"] > 0 for r in res_rows)
+          and all(r["unheated_poly_um2"] == 0 for r in rows if r not in res_rows),
+          f"unheated poly for the {len(res_rows)} resistor(s) only: {[r['unheated_poly_um2'] for r in rows]}")
+    check(abs(drawn.area() * dbu ** 2 - sum(r["unheated_poly_um2"] for r in res_rows)) < 1e-6,
+          "HEAT_RESISTOR in the GDS holds exactly that poly")
+    check((drawn & out[(cont, 0)]).is_empty(), "no poly under the contacts (Cont passes through, at the hole walls)")
+    res_heat = pya.Region()
+    for r in res_rows:
+        res_heat += out[(r["layer"], 0)]
+    check((drawn & res_heat).is_empty() and not (drawn.sized(1) & res_heat).is_empty(),
+          "the poly does not overlap the heated bodies but touches them")
+    check(not (drawn.sized(1) & out[(cont, 0)]).is_empty(), "the poly reaches the contacts (at the hole walls)")
+else:
+    check(drawn.is_empty(), "no heat target layers in the stackup: no unheated poly")
+
 cfg = json.load(open(result["tsimcfg"]))
 sources = [t for t in cfg["thermal"] if t["type"] == "source"]
 check(cfg["application"] == "setupThermal" and len(sources) == 5 and
@@ -114,8 +135,8 @@ by_layer = {t["source_layernum"]: t["target_layername"] for t in sources}
 check(all(by_layer[r["layer"]] == r["target_layer"] == expected_target(r["pcell"], has_targets) for r in rows),
       f"each heat source in the target layer of its device kind: {sorted(set(by_layer.values()))}")
 if has_targets:
-    check(not any((st.layer(name).layer, 0) in out for name in HEAT_LAYER_NAMES),
-          "nothing is drawn on the heat target layers")
+    check((st.layer("HEAT_TRANSISTOR").layer, 0) not in out,
+          "nothing is drawn on HEAT_TRANSISTOR (HEAT_RESISTOR: only the resistors' unheated poly, checked above)")
     # a stackup without the heat target layers (gds2palace before 0.10.0): every heat source in Activ, as before
     old_xml = os.path.join(OUT, "stackup_without_heat_targets.xml")
     with open(STACKUP, encoding="utf-8") as f:
@@ -128,6 +149,83 @@ if has_targets:
 check([t for t in cfg["thermal"] if t["type"] != "source"] ==
       [{"source_layernum": thermal_map["outline_layer"], "target_layername": "", "type": "constanttemp", "temp": 300.0}],
       ".tsimcfg: one placeholder boundary, on the region outline, without a target layer")
+
+# a stackup without Activ (an interposer's): the layer for the devices' heat sources is only needed with devices.
+# A region without devices exports (the user's own marker source stays); one with devices is refused.
+interposer_xml = os.path.join(OUT, "interposer_without_activ.xml")
+with open(interposer_xml, "w", encoding="utf-8") as f:
+    f.write("""<?xml version="1.0" encoding="UTF-8"?>
+<Stackup schemaVersion="2.0">
+  <Materials>
+    <Material Name="TopMetal2" Type="Conductor" Conductivity="3e7" ThermalConductivity="237"/>
+    <Material Name="TFR" Type="Conductor" Conductivity="5e5" ThermalConductivity="100"/>
+    <Material Name="SiO2" Type="Dielectric" Permittivity="4.1" ThermalConductivity="1"/>
+    <Material Name="Si" Type="Semiconductor" Permittivity="11.9" Conductivity="0.025" ThermalConductivity="148"/>
+  </Materials>
+  <ELayers LengthUnit="um">
+    <Dielectrics>
+      <Dielectric Name="SiO2" Material="SiO2" Thickness="12"/>
+      <Dielectric Name="Substrate" Material="Si" Thickness="250"/>
+    </Dielectrics>
+    <Layers>
+      <Substrate Offset="250.0"/>
+      <Layer Name="TFR" Type="conductor" Zmin="1.19" Zmax="1.27" Material="TFR" Layer="146"/>
+      <Layer Name="TopMetal2" Type="conductor" Zmin="7.77" Zmax="10.77" Material="TopMetal2" Layer="134"/>
+    </Layers>
+  </ELayers>
+</Stackup>
+""")
+interposer = Stackup(interposer_xml)
+try:
+    heat_target(interposer, technology)
+    check(False, "the interposer stackup has no layer for the devices' heat sources")
+except ValueError:
+    pass
+ip_ly = pya.Layout()
+ip_ly.technology_name = "sg13g2"
+ip_ly.dbu = 0.001
+ip_cell = ip_ly.create_cell("Interposer")
+ip_cell.shapes(ip_ly.layer(134, 0)).insert(pya.DBox(-100, -100, 100, 100).to_itype(ip_ly.dbu))
+ip_cell.shapes(ip_ly.layer(146, 0)).insert(pya.DBox(-50, -10, 50, 10).to_itype(ip_ly.dbu))
+ip_cell.shapes(ip_ly.layer(203, 0)).insert(pya.DBox(-50, -10, 50, 10).to_itype(ip_ly.dbu))  # user's marker
+ip_gds = os.path.join(OUT, "interposer_thermal.gds")
+for suffix in (".tsimcfg", "_thermalmap.json"):
+    if os.path.exists(ip_gds[:-4] + suffix):
+        os.remove(ip_gds[:-4] + suffix)
+try:
+    ip = export_thermal(ip_ly, ip_cell, interposer, ip_gds, tech.for_layout(ip_ly)[0])
+    ip_map = json.load(open(ip["thermalmap"]))
+    ip_out, _ = shapes(ip_gds)
+    check(ip["sources"] == 0 and ip_map["target_layer"] is None and 203 in ip["markers"] and
+          (146, 0) in ip_out and (203, 0) in ip_out,
+          "a stackup without Activ, a region without devices: exported, TFR and the user's marker kept")
+except ValueError as e:
+    check(False, f"a stackup without Activ, a region without devices: export refused ({e})")
+# an older stackup without the heat target layers: the resistors heat Activ, and their poly is left out
+old_xml = os.path.join(OUT, "stackup_without_heat_targets.xml")
+with open(STACKUP, encoding="utf-8") as f:
+    lines = [line for line in f if not any(f'<Layer Name="{name}"' in line for name in HEAT_LAYER_NAMES)]
+with open(old_xml, "w", encoding="utf-8") as f:
+    f.writelines(lines)
+old_gds = os.path.join(OUT, "old_stackup_thermal.gds")
+old_result = export_thermal(ly, cell, Stackup(old_xml), old_gds, technology)
+old_rows = json.load(open(old_result["thermalmap"]))["sources"]
+old_out, _ = shapes(old_gds)
+check(all(r["unheated_poly_um2"] == 0 and r["target_layer"] == "Activ" for r in old_rows)
+      and not any(key[0] == st.layer("HEAT_RESISTOR").layer for key in old_out),
+      "an older stackup without heat target layers: no unheated poly drawn (resistors heat Activ)")
+
+no_activ_xml = os.path.join(OUT, "stackup_without_activ.xml")
+with open(STACKUP, encoding="utf-8") as f:
+    lines = [line for line in f if not any(f'<Layer Name="{name}"' in line
+                                           for name in ("Activ",) + HEAT_LAYER_NAMES)]
+with open(no_activ_xml, "w", encoding="utf-8") as f:
+    f.writelines(lines)
+try:
+    export_thermal(ly, cell, Stackup(no_activ_xml), os.path.join(OUT, "no_activ_thermal.gds"), technology)
+    check(False, "a stackup without Activ, a region with devices: export refused")
+except ValueError as e:
+    check("5 device(s)" in str(e), f"a stackup without Activ, a region with devices: export refused ({e})")
 
 # setupThermal: the boundary's target, powers and a setting; the map: an instance name; export again
 for t in cfg["thermal"]:
