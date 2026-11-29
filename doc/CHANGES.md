@@ -9,7 +9,7 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
-## 0.5.0 (24 November 2026)
+## 0.5.0 (29 November 2026)
 
 Needs gds2palace 0.13.0 or newer.
 
