@@ -96,8 +96,9 @@ Open the cascode `examples/cascode/cascode.gds` and go through the panel from to
 - A layout saved after **Fill Density Holes** must not go to tape-out.
 - A split region's joined result has no coupling between the pieces other than through the lines that cross the
   cuts: cut across simple feed lines, not between coupled parts.
-- Thermal: resistor temperatures are not validated yet, and the comparison with the `rth` of IHP's npn13G2
-  model is not settled. Use the temperatures as estimates, and for comparing devices and layouts.
+- Thermal: resistor temperatures are not validated yet. For an npn13G2 with 8 emitters, the thermal resistance
+  is about 8 % above the `rth` of IHP's npn13G2 model. Use the temperatures as estimates, and for comparing
+  devices and layouts.
 
 More in the [guide's limits](doc/userguide/klayout_em_export_userguide.md#limits).
 

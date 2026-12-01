@@ -1220,5 +1220,7 @@ It uses that copy only when the layout has none of its own.
 - Thermal: instance names from LVS are tested with npn transistors and resistors. MOSFETs are supported, but not
   tested yet.
 - Thermal: the temperatures depend directly on the thermal conductivities in the stackup, above all of the
-  silicon and of the Activ layer that holds the heat sources. A comparison with the `rth` of IHP's npn13G2
-  model is not settled yet. Use the temperatures as estimates, and for comparing devices and layouts.
+  silicon around the heat sources. For an npn13G2 with 8 emitters on a 750 µm substrate, the thermal resistance
+  comes out about 8 % above the `rth` of IHP's npn13G2 model: about 1890 against 1750 K/W. The details are in the
+  [README of the gds2palace IHP stackups](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/XML_stackup/latest/IHP/README.md), section "Heat source targets". Use the temperatures as
+  estimates, and for comparing devices and layouts.
