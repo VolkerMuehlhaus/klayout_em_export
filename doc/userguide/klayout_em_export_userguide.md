@@ -1230,5 +1230,5 @@ It uses that copy only when the layout has none of its own.
   silicon around the heat sources. For an npn13G2 with 8 emitters on a 750 µm substrate, the thermal resistance
   comes out within about 1 % of the `rth` of IHP's npn13G2 model (1750 K/W), with a stackup that has the emitter
   contact; without it, about 8 % above. The details are in the
-  [README of the gds2palace IHP stackups](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/XML_stackup/latest/IHP/README.md), sections "Heat source targets" and "Emitter contact". Use the temperatures as
+  [README of the gds2palace IHP stackups](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/XML_stackup/latest/IHP/README.md), section "Thermal properties". Use the temperatures as
   estimates, and for comparing devices and layouts.
