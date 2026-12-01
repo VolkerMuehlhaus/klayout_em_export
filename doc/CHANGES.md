@@ -9,6 +9,16 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
+## Next version (not released yet)
+
+### New
+
+**npn emitter contact in the thermal export.**  
+An npn13G2's emitter is connected to Metal1 directly over its emitter window, without a contact. The thermal export
+now draws the emitter windows on `EMITTER_CONTACT`, so the heat also flows through that connection into the wiring.
+An npn13G2 with 8 emitters then comes within about 1 % of the thermal resistance of IHP's transistor model (8 % above
+without it). Needs a gds2palace stackup newer than 0.13.1. [Reference](REFERENCE.md)
+
 ## 0.5.0 (29 November 2026)
 
 Needs gds2palace 0.13.0 or newer.

@@ -26,7 +26,7 @@ gds2palace or gds2openEMS stackup; device recognition needs a [technology module
 | --- | --- |
 | EM export, device replacement, Create Circuit | gds2palace 0.9.3 or newer, setupEM 0.16 or newer (both on PyPI), snp2le |
 | openEMS models | gds2openEMS, with an openEMS stackup; the model script is written by hand from the export |
-| Thermal (experimental) | gds2palace 0.9.4 or newer, setupEM 0.17 or newer (both on PyPI); gds2palace 0.10.0 for the stackups with heat target layers, 0.13.0 for the resistors' polysilicon heads |
+| Thermal (experimental) | gds2palace 0.9.4 or newer, setupEM 0.17 or newer (both on PyPI); gds2palace 0.10.0 for the stackups with heat target layers, 0.13.0 for the resistors' polysilicon heads, newer than 0.13.1 for the npn emitter contact |
 | Export again into a setupEM that is already open | Unreleased: branch `klayout-handover` of [setupEM](https://github.com/volkermuehlhaus-claude/setupEM/tree/klayout-handover) |
 | Port walls, split regions (pieces) | gds2palace 0.10.1 or newer, setupEM 0.18.1 or newer (both on PyPI) |
 | Ctrl+S in setupEM saving into the export's `.simcfg` (Open in setupEM) | setupEM 0.18.4 or newer |
@@ -97,8 +97,8 @@ Open the cascode `examples/cascode/cascode.gds` and go through the panel from to
 - A split region's joined result has no coupling between the pieces other than through the lines that cross the
   cuts: cut across simple feed lines, not between coupled parts.
 - Thermal: resistor temperatures are not validated yet. For an npn13G2 with 8 emitters, the thermal resistance
-  is about 8 % above the `rth` of IHP's npn13G2 model. Use the temperatures as estimates, and for comparing
-  devices and layouts.
+  is within about 1 % of the `rth` of IHP's npn13G2 model (with a stackup that has `EMITTER_CONTACT`). Use the
+  temperatures as estimates, and for comparing devices and layouts.
 
 More in the [guide's limits](doc/userguide/klayout_em_export_userguide.md#limits).
 

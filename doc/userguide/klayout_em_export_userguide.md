@@ -969,6 +969,8 @@ Each heat source:
 
 **Resistors:** Resistor temperatures are not validated yet. The heat source is the resistor's polysilicon body, on the oxide that insulates it from the substrate. The polysilicon heads under the contacts are not heated, but they carry heat from the body into the contacts and Metal1: the export draws them on **HEAT_RESISTOR** as plain shapes, without the contacts' footprints (gds2palace 0.13.0 and newer; an older gds2palace stops with "Cont touches another conductor layer"). For a 0.5 × 0.5 µm rhigh the heads lower the thermal resistance by about 40 %, for 4 × 4 µm by about 8 %. Most of the temperature rise is across the oxide below the body, whose thermal conductivity is the least certain input. A narrow resistor needs a fine mesh at its heat source, about 0.06 µm; 0.125 µm is enough from about 2 µm width.
 
+**npn transistors:** In an npn13G2 the emitter is connected to Metal1 directly over its emitter window, without a contact. The export draws the emitter windows on **EMITTER_CONTACT**, so the heat also flows up through that connection into the wiring. This needs a stackup with that layer (gds2palace newer than 0.13.1); with an older one the npn13G2 comes out about 8 % too warm.
+
 The metal, contacts and vias of the devices stay in the model, since they carry heat away. So does the silicon
 around each npn emitter, which the PDK draws on Activ.mask (1/20), not on Activ: the export keeps datatype 20
 too, and setupThermal reads it as Activ. Without it, the heat sources would sit in oxide, and the temperature
@@ -1221,6 +1223,7 @@ It uses that copy only when the layout has none of its own.
   tested yet.
 - Thermal: the temperatures depend directly on the thermal conductivities in the stackup, above all of the
   silicon around the heat sources. For an npn13G2 with 8 emitters on a 750 µm substrate, the thermal resistance
-  comes out about 8 % above the `rth` of IHP's npn13G2 model: about 1890 against 1750 K/W. The details are in the
-  [README of the gds2palace IHP stackups](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/XML_stackup/latest/IHP/README.md), section "Heat source targets". Use the temperatures as
+  comes out within about 1 % of the `rth` of IHP's npn13G2 model (1750 K/W), with a stackup that has the emitter
+  contact; without it, about 8 % above. The details are in the
+  [README of the gds2palace IHP stackups](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/XML_stackup/latest/IHP/README.md), sections "Heat source targets" and "Emitter contact". Use the temperatures as
   estimates, and for comparing devices and layouts.

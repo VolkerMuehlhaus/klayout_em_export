@@ -54,6 +54,12 @@ HEAT_TARGET_RESISTOR = "HEAT_RESISTOR"
 # a resistor's polysilicon outside its heated body (the heads under the contacts) conducts heat from the body into
 # its contacts but is not heated: the thermal export draws it on this stackup layer, as plain geometry (unheated_poly)
 UNHEATED_TARGET = HEAT_TARGET_RESISTOR
+# an npn13G2's emitter is connected to Metal1 directly over its emitter window, without Cont (IHP's LVS deck,
+# bjt_connections.lvs: connect(emwind_drw, metal1_con); npn13G2L and npn13G2V connect their emitters through Cont,
+# which their layouts draw). The thermal export draws the emitter windows on this stackup layer (gds2palace's IHP
+# stackups newer than 0.13.1: a tungsten via from the Activ top to Metal1), so the heat has that path into the wiring
+EMITTER_CONTACT_TARGET = "EMITTER_CONTACT"
+EMITTER_CONTACT_PCELLS = {"npn13G2"}
 CONT_LAYER = (6, 0)                 # Cont.drawing
 # datatypes the thermal export always keeps: the npn cells draw the silicon around each emitter on Activ.mask
 # (1/20), not Activ; without it the heat sources sit in oxide
@@ -241,6 +247,14 @@ def unheated_poly(layout, device):
     poly = _device_shapes(layout, c, (POLY_LAYER, 0)) - _device_shapes(layout, c, POLYRES_LAYER)
     poly -= _device_shapes(layout, c, CONT_LAYER)
     return poly.transformed(device.trans).merged()
+
+
+def emitter_contacts(layout, device):
+    """Region (in the searched cell) of the device's emitter windows where they connect to Metal1 directly
+    (EMITTER_CONTACT_PCELLS); empty for other devices."""
+    if device.pcell not in EMITTER_CONTACT_PCELLS:
+        return pya.Region()
+    return _device_shapes(layout, layout.cell(device.cell_index), EMWIND_LAYER).transformed(device.trans).merged()
 
 
 def heat_targets(device):
