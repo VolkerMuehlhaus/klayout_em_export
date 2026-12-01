@@ -495,8 +495,11 @@ class EMPanel(pya.QWidget):
         transistors = [d for d in devices if not d.is_resistor and d.pcell not in capacitor_pcells]
         resistors = [d for d in devices if d.is_resistor]
         self._fill_devices(devices, layout, technology)
-        lines = [f"{count} x {qname}: not supported yet" for qname, count in unknown]
-        from .devices import REF_NAME, orphaned_tags, touching_patches, unconnected_terminals
+        lines = [f"{count} x {qname}: cannot be read, not in the EM model as a device" for qname, count in unknown]
+        from .devices import REF_NAME, missing_library_note, orphaned_tags, touching_patches, unconnected_terminals
+        library_note = missing_library_note(devices)
+        if library_note:
+            lines.insert(0, library_note[1])
         # device ports end on the REF_FOR_TRANSISTOR sheet: a stackup without it cannot replace devices; Replace All
         # would only say so afterwards. Device replacement is for Palace only (gds2palace stackups have the layer).
         no_ref = stackup.layer(REF_NAME) is None and any(not d.replaced for d in devices)
@@ -536,7 +539,9 @@ class EMPanel(pya.QWidget):
             parts.append(f"{len(capacitors)} MOS capacitor(s)/varactor(s), {sum(d.replaced for d in capacitors)} "
                          "replaced")
         if unknown:
-            parts.append(f"{sum(c for _, c in unknown)} not supported")
+            parts.append(f"{sum(c for _, c in unknown)} cannot be read")
+        if library_note:
+            parts.append(library_note[0])
         if touching:
             parts.append(f"{len(touching)} pair(s) of REF patches touch")
         if loose:
@@ -548,7 +553,7 @@ class EMPanel(pya.QWidget):
         # an unreplaced resistor is a warning too: its sheet in the EM model lacks the PDK's width offset and contact
         # end resistance, so its R is too low (Palace: rhigh and rppd by 9 to 13 %, see tests/resistor_palace)
         state = (OK if all(d.replaced for d in devices) and not unknown and not touching and not loose and not orphans
-                 else WARN)
+                 and not library_note else WARN)
         if clip is not None and parts and (transistors or resistors or capacitors):
             parts[0] = "in the region: " + parts[0]
         self.devices_step.set(state, ", ".join(parts))
@@ -908,9 +913,13 @@ class EMPanel(pya.QWidget):
                 parts.append(f"{from_rule} from the PDK's rule (this PDK draws no heat shapes)")
             if cut:
                 parts.append(f"{cut} cut by the region")
-            self.sources_step.set(WARN if fallback or cut else OK, ", ".join(parts) + own,
+            from .devices import missing_library_note
+            library_note = missing_library_note([s.device for s in sources])
+            if library_note:
+                parts.append(library_note[0])
+            self.sources_step.set(WARN if fallback or cut or library_note else OK, ", ".join(parts) + own,
                                   "one per device, on its own marker layer; power 0 W until set in setupThermal "
-                                  "(Load powers...)" + own_tip)
+                                  "(Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else ""))
 
     def _fill_sources(self, layout, technology, sources, layers, names):
         self.source_rows = list(sources)

@@ -133,7 +133,8 @@ opens on the right.
 
 **What can go wrong:** no EM menu means KLayout did not find the plug-in: in Tools > Manage Packages, tab **Current
 Packages**, klayout_em_export must be listed; a folder copied by hand must be directly in `salt` and contain
-`grain.xml`. If transistors are not recognized later (chapter 9), the IHP PDK is not loaded in KLayout.
+`grain.xml`. KLayout also needs the IHP PDK: with it, there is an **SG13** menu. Without it, the Devices line
+later says "read without the PDK library" (chapter 9).
 
 ## A first run in 15 minutes
 
@@ -619,8 +620,11 @@ layers 201..299.
 
 **What can go wrong:**
 
-- "no PDK devices (SG13_dev pcells) in the cell": the IHP PDK is not loaded in KLayout, so the transistors are not
-  recognized.
+- "no PDK devices (SG13_dev pcells) in the cell": the region has no IHP device that the plug-in knows.
+- "N read without the PDK library (SG13_dev not loaded)": KLayout did not load the IHP PDK at startup. There is no
+  SG13 menu, and the Cells list shows the devices as `<defunct>SG13_dev...`. The plug-in reads them as they were
+  saved in the layout, so replacing and exporting still work. Start KLayout with the PDK to work with the PDK's
+  current cells.
 - "pair(s) of REF patches touch": two devices sit so close that their patches overlap and would share one
   reference. The panel names them.
 - "terminal(s) not connected": a device terminal has no wiring in the region. Its port would measure an open end.
@@ -1123,6 +1127,7 @@ In your circuit simulator, set each instance's temperature rise to its `dT_mean_
 | Thermal: no devices in the region | the export has no heat sources | choose another region, or draw your own heat sources |
 | Thermal: N without a heat area (bounding box) | a device has no heat shapes and no layers to derive them from | check the device: its whole box heats, the temperature comes out too low |
 | Thermal: N from the PDK's rule | the PDK cells draw no heat shapes (older PDK, static cells) | nothing: the rule gives the PDK's rectangles |
+| N read without the PDK library (SG13_dev not loaded) | KLayout did not load the IHP PDK (no SG13 menu; cells listed as `<defunct>`) | nothing for this layout: the devices are read as saved; start KLayout with the PDK to use its current cells |
 | Thermal: N cut by the region | a device is partly outside the region: only the part inside heats | enlarge the region |
 | Names: no LVS device: ... | LVS has no device at this heat source | run LVS on this cell, or on a cell that contains it once |
 | region outline: choose the target layer (setupThermal) | the placeholder boundary has no height yet | choose its target layer, e.g. BACKSIDEGND (chapter 14) |

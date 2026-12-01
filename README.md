@@ -104,7 +104,7 @@ More in the [guide's limits](doc/userguide/klayout_em_export_userguide.md#limits
 ## Tests
 
 ```bash
-tests/setup_pdk.sh       # once: a small checkout of the IHP PDK in tests/pdk (or set IHP_PDK_ROOT)
+tests/setup_pdk.sh       # once: a small checkout of the IHP PDK in ../klayout_em_export_pdk (or set IHP_PDK_ROOT)
 python tests/run_all.py  # all batch tests in KLayout, one table, about 3 minutes
 ```
 

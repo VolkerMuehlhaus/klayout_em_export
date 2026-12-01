@@ -81,8 +81,12 @@ summary; the arrow shows its details and buttons.
   - A terminal whose net (traced through the vias from its pin) holds only the device's own metal is reported as
     not connected to any wiring, in the Devices step and in the export dialog: it floats in the EM model, e.g. when
     the wiring to the device was cut.
-  - Recognition needs the IHP PDK library (SG13G2 or SG13CMOS5L) loaded in KLayout. A layout without IHP devices
-    or KLayout technology gets the generic technology: no device support (tooltip of the Devices line).
+  - Recognition uses the IHP PDK library (SG13G2 or SG13CMOS5L) loaded in KLayout. Without it, KLayout keeps the
+    PDK cells as they were saved and lists them as `<defunct>SG13_dev.npn13G2`: the plug-in reads them like static
+    device cells, with their saved geometry and stored pcell parameters (the label `Ae=...` if none are stored).
+    The Devices line and the Thermal Sources line then warn "N read without the PDK library (SG13_dev not
+    loaded)"; the CLI gives `missing_library` per device. A layout without IHP devices or KLayout technology gets
+    the generic technology: no device support (tooltip of the Devices line).
 - **Ports**: one table with the ports of the cell and the ports proposed where the EM region box cuts conductors.
   - Columns: number and layer in the layout, the port, its number in the export (and the `.snp`; "outside" if it
     is not in the region), and its status: ok, its problems (incomplete, layers not drawn at the port, short
@@ -400,7 +404,8 @@ info, so the plug-in in KLayout opens it as if the steps were done by hand. The 
 
 - **KLayout:** the `KLAYOUT` environment variable, else `klayout` / `klayout_app` on the PATH, else the usual
   Windows install folders. It runs with `-zz -nc -rx`: no window, no configuration, no autorun macros.
-- **IHP PDK devices:** the device cells of the IHP PDK library (npn13G2, MOSFETs, ...) are only recognized with
-  `pdk` (the `ihp-sg13g2` folder of IHP-Open-PDK, or set `KLAYOUT_EM_EXPORT_PDK`). The library needs KLayout's own
+- **IHP PDK devices:** the device cells of the IHP PDK library (npn13G2, MOSFETs, ...) are read from the PDK with
+  `pdk` (the `ihp-sg13g2` folder of IHP-Open-PDK, or set `KLAYOUT_EM_EXPORT_PDK`). Without it they are read as
+  saved in the layout, and each device says `missing_library: "SG13_dev"` (see Devices above). The library needs KLayout's own
   Python with Qt, which is why the interface runs in KLayout and not in the `klayout` pip package.
 - **Create Circuit:** `tools/spice_wrapper.py` is already a command-line program (see above).

@@ -4,7 +4,7 @@
 #   klayout_app.exe -r doc/userguide/capture/capture_thermal.py
 # then the setupThermal shot with capture_setupthermal.py on the export (WORK/cascode_thermal.tsimcfg).
 # Environment (optional): SHOTS (output folder, default doc/userguide/images), WORK (scratch folder), SOURCE (the
-# cascode layout), STACKUP. The PDK: IHP_PDK_ROOT or tests/pdk (see tests/testpaths.py).
+# cascode layout), STACKUP. The PDK: IHP_PDK_ROOT or ../klayout_em_export_pdk (see tests/testpaths.py).
 # The plug-in settings (~/.klayout_em_export.json) are backed up and restored. Errors go to capture_thermal.log;
 # KLayout always quits at the end (and after 5 minutes at the latest).
 import json

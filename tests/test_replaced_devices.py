@@ -42,7 +42,8 @@ ly = pya.Layout()
 ly.read(GDS)
 cell = next(c for c in ly.top_cells() if c.name.startswith("Cascode"))
 devices = find_devices(ly, cell, st)[0]
-done = replace(NoUndo(), cell, st, devices, include_resistors=True)
+# the resistors only (the npn13G2 are found too, also when this layout's technology leaves the library unbound)
+done = replace(NoUndo(), cell, st, [d for d in devices if d.is_resistor], include_resistors=True)
 check(len(done) == 3, f"three resistors replaced: {sorted(done)}")
 
 # 1. selection export: all metal selected, no patch
@@ -85,6 +86,6 @@ moved = mark_replaced(ly, cell, find_devices(ly, cell, st)[0])
 orphans = orphaned_tags(ly, cell, moved)
 check(len(orphans) == 1 and next(iter(orphans)).startswith("rsil"), f"one orphan, the rsil: {sorted(orphans)}")
 check(not next(d for d in moved if d.pcell == "rsil").replaced, "the moved rsil shows as not replaced")
-check(all(d.replaced for d in moved if d.pcell != "rsil"), "the other resistors are still replaced")
+check(all(d.replaced for d in moved if d.is_resistor and d.pcell != "rsil"), "the other resistors are still replaced")
 
 print("FAILED: " + "; ".join(failed) if failed else "all ok")

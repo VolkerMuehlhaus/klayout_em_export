@@ -85,20 +85,27 @@ def context(layout, stackup):
 
 
 def identify(c, ctx):
-    """(device name or None, parameters, problem or None) of cell c: a pcell of the PDK library or a static device
-    cell. problem names a library cell that cannot be evaluated (PDK library not loaded)."""
-    # a library proxy whose library was not bound when the layout was read: <defunct>SG13_dev.npn13G2(...)
+    """(device name or None, parameters, problem or None) of cell c: a pcell of the PDK library (also when the
+    library is not loaded) or a static device cell. problem: always None here (the interface allows a technology to
+    name a library cell it cannot read)."""
     qname = c.qname().replace("<defunct>", "").split("(")[0]
     if qname.startswith(LIBRARY + "."):
         decl = c.pcell_declaration()
-        if decl is None:
-            return None, {}, qname + " (PDK library not loaded)"
+        # a library proxy whose library was not loaded when the layout was read (a cold proxy, shown as
+        # <defunct>SG13_dev.npn13G2): KLayout keeps its geometry and its stored pcell parameters, so it is read like
+        # a static device cell, with those parameters (devices.find_devices notes the missing library)
+        name = decl.name() if decl is not None else qname[len(LIBRARY) + 1:]
         values = c.pcell_parameters_by_name()
-        return decl.name(), {k: values[k] for k in PCELL_PARAMETERS if k in values}, None
-    name = _static_name(c.name)
-    if name is None:
-        return None, {}, None
-    # a static device cell: same pins as the pcell, parameters only in its labels
+        if decl is not None or values:
+            return name, {k: values[k] for k in PCELL_PARAMETERS if k in values}, None
+        if not is_device(name):
+            return None, {}, None
+    else:
+        name = _static_name(c.name)
+        if name is None:
+            return None, {}, None
+    # a static device cell (or a cold proxy without stored parameters): same pins as the pcell, parameters only in
+    # its labels
     text_li = ctx["text_li"]
     labels = [] if text_li is None else [s.text.string for s in c.shapes(text_li).each() if s.is_text()]
     if name in RESISTOR_PCELLS:

@@ -229,7 +229,8 @@ def cmd_status(request, layout, cell):
         "ports": [{"port": p.number, "layer": layer, "settings": p.settings.encode() if p.settings else None,
                    "complete": is_complete(p), "problems": port_problems(p, stackup), "box": _dbox(layout, _port_box(p))}
                   for layer, p in sorted(ports.items())],
-        "devices": [{"id": d.id, "pcell": d.pcell, "replaced": d.replaced, "problems": list(d.problems)}
+        "devices": [{"id": d.id, "pcell": d.pcell, "replaced": d.replaced, "problems": list(d.problems),
+                     "missing_library": d.missing_library}
                     for d in devices],
         "unknown_devices": [{"cell": name, "count": n} for name, n in unknown],
         "export_checks": export_checks(layout, cell, stackup, ports, devices, seeds, box),
@@ -441,7 +442,7 @@ def cmd_devices(request, layout, cell):
         raise RequestError(f"unknown devices action {action!r} (list, replace, unreplace)")
     devices, unknown = layout_devices(layout, cell, stackup, technology)
     result["devices"] = [{"id": d.id, "pcell": d.pcell, "replaced": d.replaced, "resistor": d.is_resistor,
-                          "problems": list(d.problems)} for d in devices]
+                          "problems": list(d.problems), "missing_library": d.missing_library} for d in devices]
     result["unknown_devices"] = [{"cell": name, "count": n} for name, n in unknown]
     return save(request, layout, result) if action != "list" else result
 

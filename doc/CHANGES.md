@@ -9,6 +9,16 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
+## Next version (not released yet)
+
+### Fixes
+
+**PDK devices without the PDK library.**  
+When KLayout starts without the IHP PDK (no SG13 menu), it lists the PDK cells as `<defunct>SG13_dev...`. The
+transistors were then missing without a word: no heat sources in the thermal export, "not supported" in the EM
+Devices line. Now they are read as saved in the layout, and the Devices and Sources lines warn that the PDK library is
+not loaded. [What can go wrong](userguide/klayout_em_export_userguide.md#transistors-and-resistors)
+
 ## 0.5.0 (29 November 2026)
 
 Needs gds2palace 0.13.0 or newer.

@@ -2,7 +2,7 @@
 # steps on the cascode example. Run (not with -z, not with -rx):
 #   klayout_app.exe -r doc/userguide/capture/capture.py
 # Environment (optional): SHOTS (output folder, default doc/userguide/images), WORK (scratch folder), SOURCE (the
-# cascode layout), STACKUP, PYTHON (a Python with snp2le). The PDK: IHP_PDK_ROOT or tests/pdk (see tests/testpaths.py).
+# cascode layout), STACKUP, PYTHON (a Python with snp2le). The PDK: IHP_PDK_ROOT or ../klayout_em_export_pdk (see tests/testpaths.py).
 # The plug-in settings (~/.klayout_em_export.json) are backed up and restored. Errors go to capture.log; KLayout
 # always quits at the end (and after 10 minutes at the latest).
 import json

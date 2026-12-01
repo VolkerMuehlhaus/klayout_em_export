@@ -51,12 +51,13 @@ check(panel.devices_table.rowCount == 0 and "not checked" in text(panel.devices_
       f"no EM setup: devices not searched ({text(panel.devices_step)!r})")
 
 panel.refresh(run_checks=True)
-check(not panel.idle and panel.devices_table.rowCount == 3, f"Run Checks: 3 devices ({text(panel.devices_step)!r})")
+# 5 devices: 3 static resistor cells and 2 npn13G2, read without the PDK library (none loaded here)
+check(not panel.idle and panel.devices_table.rowCount == 5, f"Run Checks: 5 devices ({text(panel.devices_step)!r})")
 
 # chosen for this layout: checked on every refresh
 cv.layout().add_meta_info(pya.LayoutMetaInfo(META_STACKUP, STACKUP, "", True))
 panel.refresh()
-check(not panel.idle and panel.devices_table.rowCount == 3, "stackup chosen for the layout: checked")
+check(not panel.idle and panel.devices_table.rowCount == 5, "stackup chosen for the layout: checked")
 
 # a layout with ports in its cell and a region box: checked with the last used stackup too
 cv = open_layout("BM_Ardavan_Rahimian_with_ports_partial.gds")
@@ -102,10 +103,12 @@ panel._unreplace_devices()
 after = sum(1 for li in cv.layout().layer_indexes() for s in cv.cell.shapes(li).each() if s.property(202))
 check(tagged > 0 and after == tagged, f"exported model: Undo Replace does nothing ({tagged} tagged shapes kept)")
 
-# a design with devices whose replaced ports partly lost their device: still reported, buttons on
+# a design with devices whose replaced ports partly lost their device: still reported, buttons on. One replaced
+# npn13G2 moved 2 um up leaves its ports and REF patch behind.
 cv = open_layout("1_St_Core_v1_forEM.gds", "Cascode")
 files[id(cv.layout())] = layout_file("1_St_Core_v1_forEM.gds")
 cv.layout().add_meta_info(pya.LayoutMetaInfo(META_STACKUP, STACKUP, "", True))
+next(i for i in cv.cell.each_inst() if "npn13G2" in i.cell.qname()).transform(pya.Trans(0, 2000))
 panel.refresh()
 check(panel.exported is None and "no longer there" in text(panel.devices_step) and panel.unreplace_button.isEnabled(),
       f"design with moved devices: {text(panel.devices_step)!r}")

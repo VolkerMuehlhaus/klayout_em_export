@@ -40,9 +40,15 @@ port shapes) and setupEM's `.simcfg` format.
 - **Tested with** KLayout 0.29.4 on Windows and 0.30.12 on Linux; `api-version` in `grain.xml` is 0.29.
 - **Version:** in `grain.xml` (KLayout's package manager) and `__version__` in `python/klayout_em_export/__init__.py`,
   kept equal (`test_version.py`); the EM panel's title and the CLI's `status` show it. Raise both together.
-- **PDK.** Device recognition needs the SG13G2 PDK library (`SG13_dev`) loaded in KLayout. Static device cells
+- **PDK.** Device recognition uses the SG13G2 PDK library (`SG13_dev`) loaded in KLayout. Static device cells
   (exported from Cadence, `<device>_CDNS_<number>`, or saved without pcell context, `<device>$<number>`) are
-  recognized by name; an npn's parameters come from its `Ae=Nx*Ny*we*le` label.
+  recognized by name; an npn's parameters come from its `Ae=Nx*Ny*we*le` label. A pcell read while the library was
+  not loaded is a cold proxy (`<defunct>SG13_dev.npn13G2`): KLayout keeps its geometry and stored parameters
+  (`pcell_parameters_by_name`), so `identify` reads it like a static cell with those parameters, and
+  `Device.missing_library` names the library for the panel's warning and the CLI. Reason: a user whose KLayout
+  started without the PDK saw the transistors silently missing from the thermal heat sources, while everything
+  needed was in the layout. KLayout binds the proxies when the library is registered later
+  (`tests/test_defunct.py` checks the same devices, parameters and heat areas both ways).
 
 ## 3. Module map
 
@@ -471,8 +477,11 @@ with an empty KLayout home, the repo's `python/` on the path and an output folde
 a FAIL/ERROR line, a traceback or an error exit fails a test, a missing input file only skips it, and
 `test_circuit` runs only with PORTMAP, SNP and PYTHON (an EM result). About 3 minutes. The layouts are in `tests/data`; two large ones are not in the repo, and what
 needs them skips (`tests/testpaths.py`: `KLAYOUT_EM_EXPORT_TESTDATA`, `GDS2PALACE`, `IHP_PDK_ROOT`, `OUT`). The device
-tests need the PDK: `tests/setup_pdk.sh` makes a sparse checkout of SG13G2 and SG13CMOS5L in `tests/pdk` (one
-commit for both, since SG13CMOS5L's pcells are SG13G2's code), `tests/pdk_env.py` loads one of them per KLayout run.
+tests need the PDK: `tests/setup_pdk.sh` makes a sparse checkout of SG13G2 and SG13CMOS5L in `klayout_em_export_pdk`
+next to the repo (one commit for both, since SG13CMOS5L's pcells are SG13G2's code), `tests/pdk_env.py` loads one of
+them per KLayout run. Not inside the repo: KLayout searches a salt package's whole folder for technologies, and in a
+KLayout with this repo linked into salt the checkout's sg13g2.lyt, without the PDK's macros, replaced the user's own
+sg13g2 technology (no SG13_dev library, no SG13 menu).
 
 | Area | Tests |
 | --- | --- |
