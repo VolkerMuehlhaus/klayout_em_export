@@ -11,6 +11,14 @@
 
 ## Next version (not released yet)
 
+### New
+
+**npn emitter contact in the thermal export.**  
+An npn13G2's emitter is connected to Metal1 directly over its emitter window, without a contact. The thermal export
+now draws the emitter windows on `EMITTER_CONTACT`, so the heat also flows through that connection into the wiring.
+An npn13G2 with 8 emitters then comes within about 1 % of the thermal resistance of IHP's transistor model (8 % above
+without it). Needs a gds2palace stackup newer than 0.13.1. [Reference](REFERENCE.md)
+
 ### Fixes
 
 **PDK devices without the PDK library.**  
