@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from testpaths import layout_file
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
-from klayout_em_export.modelcheck import script_info, stale_scripts
+from klayout_em_export.modelcheck import linked_scripts, script_info, stale_message, stale_scripts
 
 failed = []
 
@@ -59,6 +59,25 @@ diff = dict(stale)[os.path.join(folder, "chip_em.py")]
 print("      " + " | ".join(diff))
 check(any(d.startswith("port 2:") for d in diff) and any(d.startswith("port 3:") for d in diff),
       "the changed ports are named")
+
+# the warning: what to do depends on whether setupEM links the script to the export's .simcfg
+simcfg = os.path.join(folder, "chip_em.simcfg")
+linked = linked_scripts({"model_script": "chip_em.py"}, simcfg)
+text, info, details = stale_message(stale, linked)
+print("      " + " || ".join(info.split(chr(10) * 2)))
+check(text.startswith("2 model scripts") and "Continue with the script\" or" in details,
+      "short text; the setupEM question only in the details")
+check("chip_em.py: Open in setupEM takes the new ports into it" in info
+      and "relative.py: not linked" in info and "Edit *.py model in place" in info,
+      "linked script: Open in setupEM; the other: Edit *.py model in place")
+one = [s for s in stale if s[0].endswith("chip_em.py")]
+text, info, details = stale_message(one, linked_scripts({"written_with": "chip_em.py"}, simcfg))
+check(info.startswith("Open in setupEM takes the new ports into it") and "not linked" not in info,
+      f"one linked script (written_with): {info}")
+text, info, details = stale_message(one, linked_scripts({}, simcfg))
+check(info.startswith("It is not linked") and "EMStudio" not in details, f"no link: {info}")
+check(linked_scripts({"written_with": "sub/x.py", "model_script": "notes.txt"}, simcfg) == set(),
+      "written_with must be a file name in the same folder, model_script a .py")
 
 # the real setupEM script made from the cascode export matches its own .simcfg
 real = layout_file("1_St_Core_v1_em.py")

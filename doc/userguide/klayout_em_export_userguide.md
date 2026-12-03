@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-11-26, plug-in version 0.5.0
+Document version: 2026-12-03, plug-in version 0.6.0
 
 ## Contents
 [What the plug-in does](#what-the-plug-in-does)
@@ -117,8 +117,9 @@ You need:
    **Apply**.
 3. Restart KLayout.
 
-Updates come the same way, in the tab **Update Packages**. The package also brings the examples of this guide: the
-`examples` folder in the package folder, `%USERPROFILE%\KLayout\salt\klayout_em_export` on Windows,
+Updates come the same way, in the tab **Update Packages**. **EM > Check for Updates...** (or the button at the bottom
+of the EM panel) tells you whether a newer release is out and what changed. The package also brings the examples of
+this guide: the `examples` folder in the package folder, `%USERPROFILE%\KLayout\salt\klayout_em_export` on Windows,
 `~/.klayout/salt/klayout_em_export` on Linux.
 
 Without internet access, copy the `klayout_em_export` folder into the `salt` folder yourself (create it if it is not
@@ -133,7 +134,8 @@ opens on the right.
 
 **What can go wrong:** no EM menu means KLayout did not find the plug-in: in Tools > Manage Packages, tab **Current
 Packages**, klayout_em_export must be listed; a folder copied by hand must be directly in `salt` and contain
-`grain.xml`. If transistors are not recognized later (chapter 9), the IHP PDK is not loaded in KLayout.
+`grain.xml`. KLayout also needs the IHP PDK: with it, there is an **SG13** menu. Without it, the Devices line
+later says "read without the PDK library" (chapter 9).
 
 ## A first run in 15 minutes
 
@@ -410,6 +412,10 @@ There are three ways to set the region:
   **EM Region** tool in the toolbar (or **Draw Region** in the Region details) and drag a rectangle in the layout.
   Drawing is the easy way when a click only selects a whole instance, e.g. an inductor from the PDK.
 
+To go back to the whole cell, press **Remove Region** in the Region details (or **EM > Region > Remove Region**).
+Use it rather than deleting the box by hand: it also offers to delete the ports that were made at the box's edge
+(Yes is the default), since without the box they no longer sit on an edge. Undo brings both back.
+
 In the cascode, the region box is slightly smaller than the cell on the left. It cuts the Cas_Bias wire, the input
 of the bias divider. The plug-in sees the cut and proposes a port there:
 
@@ -619,8 +625,11 @@ layers 201..299.
 
 **What can go wrong:**
 
-- "no PDK devices (SG13_dev pcells) in the cell": the IHP PDK is not loaded in KLayout, so the transistors are not
-  recognized.
+- "no PDK devices (SG13_dev pcells) in the cell": the region has no IHP device that the plug-in knows.
+- "N read without the PDK library (SG13_dev not loaded)": KLayout did not load the IHP PDK at startup. There is no
+  SG13 menu, and the Cells list shows the devices as `<defunct>SG13_dev...`. The plug-in reads them as they were
+  saved in the layout, so replacing and exporting still work. Start KLayout with the PDK to work with the PDK's
+  current cells.
 - "pair(s) of REF patches touch": two devices sit so close that their patches overlap and would share one
   reference. The panel names them.
 - "terminal(s) not connected": a device terminal has no wiring in the region. Its port would measure an open end.
@@ -969,6 +978,8 @@ Each heat source:
 
 **Resistors:** Resistor temperatures are not validated yet. The heat source is the resistor's polysilicon body, on the oxide that insulates it from the substrate. The polysilicon heads under the contacts are not heated, but they carry heat from the body into the contacts and Metal1: the export draws them on **HEAT_RESISTOR** as plain shapes, without the contacts' footprints (gds2palace 0.13.0 and newer; an older gds2palace stops with "Cont touches another conductor layer"). For a 0.5 × 0.5 µm rhigh the heads lower the thermal resistance by about 40 %, for 4 × 4 µm by about 8 %. Most of the temperature rise is across the oxide below the body, whose thermal conductivity is the least certain input. A narrow resistor needs a fine mesh at its heat source, about 0.06 µm; 0.125 µm is enough from about 2 µm width.
 
+**npn transistors:** In an npn13G2 the emitter is connected to Metal1 directly over its emitter window, without a contact. The export draws the emitter windows on **EMITTER_CONTACT**, so the heat also flows up through that connection into the wiring. This needs a stackup with that layer (gds2palace newer than 0.13.1); with an older one the npn13G2 comes out about 8 % too warm.
+
 The metal, contacts and vias of the devices stay in the model, since they carry heat away. So does the silicon
 around each npn emitter, which the PDK draws on Activ.mask (1/20), not on Activ: the export keeps datatype 20
 too, and setupThermal reads it as Activ. Without it, the heat sources would sit in oxide, and the temperature
@@ -1123,6 +1134,7 @@ In your circuit simulator, set each instance's temperature rise to its `dT_mean_
 | Thermal: no devices in the region | the export has no heat sources | choose another region, or draw your own heat sources |
 | Thermal: N without a heat area (bounding box) | a device has no heat shapes and no layers to derive them from | check the device: its whole box heats, the temperature comes out too low |
 | Thermal: N from the PDK's rule | the PDK cells draw no heat shapes (older PDK, static cells) | nothing: the rule gives the PDK's rectangles |
+| N read without the PDK library (SG13_dev not loaded) | KLayout did not load the IHP PDK (no SG13 menu; cells listed as `<defunct>`) | nothing for this layout: the devices are read as saved; start KLayout with the PDK to use its current cells |
 | Thermal: N cut by the region | a device is partly outside the region: only the part inside heats | enlarge the region |
 | Names: no LVS device: ... | LVS has no device at this heat source | run LVS on this cell, or on a cell that contains it once |
 | region outline: choose the target layer (setupThermal) | the placeholder boundary has no height yet | choose its target layer, e.g. BACKSIDEGND (chapter 14) |
@@ -1220,5 +1232,8 @@ It uses that copy only when the layout has none of its own.
 - Thermal: instance names from LVS are tested with npn transistors and resistors. MOSFETs are supported, but not
   tested yet.
 - Thermal: the temperatures depend directly on the thermal conductivities in the stackup, above all of the
-  silicon and of the Activ layer that holds the heat sources. A comparison with the `rth` of IHP's npn13G2
-  model is not settled yet. Use the temperatures as estimates, and for comparing devices and layouts.
+  silicon around the heat sources. For an npn13G2 with 8 emitters on a 750 µm substrate, the thermal resistance
+  comes out within about 1 % of the `rth` of IHP's npn13G2 model (1750 K/W), with a stackup that has the emitter
+  contact; without it, about 8 % above. The details are in the
+  [README of the gds2palace IHP stackups](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/XML_stackup/latest/IHP/README.md), section "Thermal properties". Use the temperatures as
+  estimates, and for comparing devices and layouts.

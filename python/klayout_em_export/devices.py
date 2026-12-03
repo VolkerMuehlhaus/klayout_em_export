@@ -39,6 +39,7 @@ class Device:
         self.problems = []
         self.ports = {}             # terminal -> port number, if replaced
         self.replaced = False
+        self.missing_library = None     # the library's name if the cell is a cold proxy (library not loaded)
 
 
 def _lowest_wiring_metal(stackup):
@@ -113,6 +114,7 @@ def find_devices(layout, cell, stackup, technology=None):
             trans = it.trans() * it.inst_trans()
             device = Device(name, c.cell_index(), trans, c.bbox().transformed(trans), c.name)
             device.params = params
+            device.missing_library = missing_library(c)
             device.is_resistor = tech.is_resistor(name)
             device.m1 = pya.Region(c.begin_shapes_rec(m1_li)).transformed(trans).merged() if m1_li is not None \
                 else pya.Region()
@@ -124,6 +126,32 @@ def find_devices(layout, cell, stackup, technology=None):
             devices.append(device)
         it.next()
     return devices, sorted(unknown.items())
+
+
+def missing_library(c):
+    """The library name of cell c if it is a cold proxy, a library cell whose library was not loaded when the layout
+    was read (KLayout: <defunct>SG13_dev.npn13G2(...)); else None."""
+    qname = c.qname()
+    if not qname.startswith("<defunct>"):
+        return None
+    return qname[len("<defunct>"):].split(".")[0] or None
+
+
+def missing_library_note(devices):
+    """(summary part, detail text) about the devices read from cells whose library was not loaded, or None. They
+    are read as saved (geometry and stored parameters), not as the PDK draws them now."""
+    missing = [d for d in devices if d.missing_library]
+    if not missing:
+        return None
+    libraries = ", ".join(sorted({d.missing_library for d in missing}))
+    counts = {}
+    for d in missing:
+        counts[d.pcell] = counts.get(d.pcell, 0) + 1
+    kinds = ", ".join(f"{n} x {pcell}" for pcell, n in sorted(counts.items()))
+    return (f"{len(missing)} read without the PDK library ({libraries} not loaded)",
+            f"PDK library {libraries} not loaded: {kinds} read from the cells as saved in the layout (geometry and "
+            "stored parameters; KLayout lists them as <defunct>). KLayout did not load the PDK at startup (its menu "
+            "is missing too); start KLayout with the PDK to use the PDK's cells.")
 
 
 def port_lines(device, terminal):

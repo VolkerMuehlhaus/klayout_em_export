@@ -39,8 +39,11 @@ python tests/run_all.py thermal panel   # the tests whose name contains one of t
   does not collide, and with the repo's `python/` and `tests/` on the path. A missing input file is SKIP.
 - The tests print `ok`/`FAIL` lines or plain results; there are few asserts. Compare the output with an earlier run
   when a test prints plain results.
-- The tests that recognize devices need the PDK: `tests/setup_pdk.sh` makes a sparse checkout in `tests/pdk`, or
-  `IHP_PDK_ROOT` names a folder that contains `ihp-sg13g2`.
+- The tests that recognize devices need the PDK: `tests/setup_pdk.sh` makes a sparse checkout in
+  `klayout_em_export_pdk` next to the repo, or `IHP_PDK_ROOT` names a folder that contains `ihp-sg13g2`. Never put a
+  PDK checkout inside the repo: KLayout searches a salt package's whole folder for technologies, so with the repo
+  linked into salt, the checkout's sg13g2.lyt (without the PDK's macros) replaced the user's own sg13g2 technology:
+  no SG13_dev library, no SG13 menu (found 2026-12-01).
 - Layouts are in `tests/data`. Two large ones are not in the repo; `KLAYOUT_EM_EXPORT_TESTDATA` names
   a folder with `Palace_testcases/klayout_export/` that holds them. `GDS2PALACE` names the gds2palace repo (default:
   next to this repo), `OUT` the output folder (default: a temp folder). New tests use the helpers in
@@ -52,6 +55,11 @@ python tests/run_all.py thermal panel   # the tests whose name contains one of t
   Its README reuses the guide's images for the cascode; the split region images come from
   `doc/userguide/capture/capture_examples.py` (KLayout, -r), `capture_setupem_set.py` (setupEM, on that export) and
   `plot_examples.py` (plot_snp).
+- Round trip through setupEM and gds2palace: `tests/roundtrip/run_roundtrip.py`, run with the Python that has
+  setupEM and gds2palace (the palace venv), about a minute, not part of `run_all.py`. gds2palace's rfcmim example
+  (port walls, reference plane shift): its ports removed, made again by the CLI, exported; setupEM creates the model
+  offscreen with every dialog recorded (only information allowed); the model files must equal gds2palace's golden
+  record of the hand-written example. Run it after a change to the export, the ports, the `.simcfg` or port walls.
 - The headless interface (`cli.py`, `tools/em_cli.py`): `test_cli.py` drives every command in batch mode. After a
   change to the export, the ports or the devices, also run one command end to end through the launcher
   (`python tools/em_cli.py status gds=... stackup=...`), which starts KLayout with `-zz -nc -rx`. New workflow logic

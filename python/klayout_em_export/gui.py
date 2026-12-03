@@ -550,6 +550,29 @@ def region_source(view, cv):
     return None, (whole + where.replace(f" in cell {cell.name}", "", 1) if descended_from(cv) else whole), None
 
 
+def region_layer_shown(view, cv):
+    """Whether the EM region layer has a visible entry in the Layers list (its group visible too). Deleting the entry
+    there, or hiding it, leaves the box in the layout: the export still uses it, unseen. True without a region box."""
+    layout = cv.layout()
+    li = layout.find_layer(*EM_REGION)
+    if li is None or cv.cell is None or cv.cell.shapes(li).is_empty():
+        return True
+    it = view.begin_layers()
+    while not it.at_end():
+        node = it.current()
+        if node.cellview() == cv.index() and node.layer_index() == li:
+            up, shown = it.dup(), True
+            while shown:
+                shown = up.current().visible
+                if up.at_top():
+                    break
+                up = up.parent()
+            if shown:
+                return True
+        it.next()
+    return False
+
+
 def descended_from(cv):
     """The name of the cell shown around the active cell when you descended into an instance, else None."""
     try:
@@ -600,6 +623,86 @@ def mark_region():
         view.commit()
 
 
+def check_for_updates():
+    """Check for Updates: compares the installed version with the latest release (update.py) and says how to update.
+    Installs nothing."""
+    from . import update
+    _status("Checking for a newer release of klayout_em_export ...", 10)
+    result = update.check()
+    title = "EM Export: Check for Updates"
+    if result.error:
+        pya.MessageBox.warning(title, f"Could not check for a newer release ({result.error}).\n\nReleases: "
+                               f"{update.RELEASES_PAGE}", pya.MessageBox.Ok)
+        return
+    if not result.newer:
+        text = (f"klayout_em_export {result.installed} is the newest release." if not result.ahead else
+                f"klayout_em_export {result.installed} is newer than the latest release ({result.latest}): a "
+                "development version.")
+        pya.MessageBox.info(title, text, pya.MessageBox.Ok)
+        return
+    box = update_dialog(result)
+    if box.exec_() == pya.QMessageBox.Yes:
+        pya.QDesktopServices.openUrl(pya.QUrl(result.url))
+
+
+def update_dialog(result):
+    """The message box for a newer release, kept short: the version and how to update; the change log only under
+    Show Details (collapsed, scrolls)."""
+    from . import update
+    box = pya.QMessageBox(pya.Application.instance().main_window())
+    box.setWindowTitle("EM Export: Check for Updates")
+    box.setIcon(pya.QMessageBox.Information)
+    box.setText(f"klayout_em_export {result.latest} is out (installed: {result.installed}).")
+    box.setInformativeText(update.how_to_update(result) + "\n\nOpen the release page?")
+    if result.changes:
+        box.setDetailedText(update.plain(result.changes))
+    box.setStandardButtons(pya.QMessageBox.Yes | pya.QMessageBox.No)
+    box.setDefaultButton(pya.QMessageBox.Yes)
+    return box
+
+
+def remove_region():
+    """Remove the EM region box (all pieces of a split region), and by default the ports made at its edges and cuts.
+    Also after the box was deleted by hand: then it offers to delete the ports left at the old edges."""
+    view, cv = _current()
+    if view is None:
+        return
+    layout, cell = cv.layout(), cv.cell
+    from .boundary import edge_ports, remove_region as remove
+    from .regions import region_shapes
+    boxes = len(region_shapes(layout, cell))
+    numbers = sorted({layer - 200 for layer, _ in edge_ports(layout, cell)})
+    ports = ", ".join(map(str, numbers))
+    if not boxes and not numbers:
+        pya.MessageBox.info("EM Export", f"Cell {cell.name} has no EM region box (layer {EM_REGION[0]}/"
+                            f"{EM_REGION[1]}).", pya.MessageBox.Ok)
+        return
+    with_ports = False
+    if numbers:
+        what = (f"the EM region ({boxes} pieces)" if boxes > 1 else "the EM region box") if boxes else None
+        text = (f"Remove {what}?\n\n" if what else
+                "There is no EM region box, but ports made at the edge of an earlier one are still there.\n\n")
+        text += (f"Port(s) {ports} were made at the region's edge or cuts. Without the region they no longer lie on "
+                 "its edge: a via port sits in the middle of a line, a port wall port is on no wall.\n\n"
+                 f"Yes: delete port(s) {ports}{' too' if what else ''}. "
+                 + ("No: remove the region only, keep the ports." if what else "No: keep them."))
+        answer = pya.MessageBox.question("EM Export", text,
+                                         pya.MessageBox.Yes | pya.MessageBox.No | pya.MessageBox.Cancel)
+        if answer == pya.MessageBox.Cancel or (answer == pya.MessageBox.No and not what):
+            return
+        with_ports = answer == pya.MessageBox.Yes
+    backup_original(layout)
+    view.transaction("Remove EM region")
+    try:
+        removed, deleted = remove(layout, cell, ports=with_ports)
+    finally:
+        view.commit()
+    parts = ["EM region removed"] if removed else []
+    if deleted:
+        parts.append(f"port(s) {', '.join(map(str, deleted))} deleted")
+    _status(", ".join(parts) + " (Undo restores)", 10)
+
+
 # ---------- port numbers: a port is the shapes on layer 200 + its number ----------
 
 def port_numbers(layout):
@@ -614,30 +717,16 @@ def renumber_port(view, cv, layer, target):
     down to) the moved one shift by one place to make room, in the order of the usable port layers. Move Up / Move
     Down is a target next to the port: a swap. The shapes move with their properties (settings, device and cut
     tags), in every cell. Returns {old layer: new layer} of the moves."""
+    from .ports import move_port_layers, renumber_mapping
     layout = cv.layout()
-    allowed = port_numbers(layout)
-    if layer not in allowed or target not in allowed or layer == target:
+    mapping = renumber_mapping(port_numbers(layout), layer, target)
+    if not mapping:
         return {}
-    i, j = allowed.index(layer), allowed.index(target)
-    chain = allowed[j:i + 1] if j < i else allowed[i:j + 1]
-    # the moved port goes to target; the others in between move one place towards where it came from
-    mapping = {layer: target}
-    if j < i:
-        mapping.update({chain[k]: chain[k + 1] for k in range(len(chain) - 1)})
-    else:
-        mapping.update({chain[k]: chain[k - 1] for k in range(1, len(chain))})
     backup_original(layout)
     create_layers(layout, [(l, 0) for l in mapping.values()])
     view.transaction("Renumber ports")
     try:
-        temp = {src: layout.insert_layer(pya.LayerInfo()) for src in mapping}
-        for src in mapping:                      # all out first: a permutation must not move a shape twice
-            li = layout.find_layer(src, 0)
-            if li is not None:
-                layout.move_layer(li, temp[src])
-        for src, dst in mapping.items():
-            layout.move_layer(temp[src], layout.find_layer(dst, 0))
-            layout.delete_layer(temp[src])
+        move_port_layers(layout, mapping)
         view.add_missing_layers()
     finally:
         view.commit()
@@ -1437,39 +1526,28 @@ def updated_on_open(stale, simcfg_path, tool):
 def _warn_stale_scripts(gds_path, simcfg_path, port_list, opened_in=None):
     """Warn about model scripts that read the exported GDS but still have other ports (made before a re-export).
     opened_in: the program the export opens right now (see updated_on_open)."""
-    from .modelcheck import stale_scripts
+    from .modelcheck import linked_scripts, stale_message, stale_scripts
     folders = [os.path.dirname(os.path.abspath(gds_path))]
+    data = {}
     try:
         with open(simcfg_path) as f:
-            sim_path = json.load(f).get("saved_values", {}).get("sim_path")
+            data = json.load(f)
+        sim_path = data.get("saved_values", {}).get("sim_path")
         if sim_path:
             folders.append(sim_path)
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         pass
     stale = updated_on_open(stale_scripts(gds_path, port_list, folders), simcfg_path, opened_in)
     if not stale:
         return
-    # short message, the port list and the how-to behind "Show Details..."
-    names = [os.path.basename(path) for path, _ in stale]
-    details = [os.path.basename(path) + ":\n  " + "\n  ".join(diff) for path, diff in stale]
-    details.append(
-        "Run as they are, these scripts simulate the new layout with their old ports, so their S-parameters do "
-        "not match the new port map.\n\n"
-        "setupEM: \"Continue with the script\" opens the script for editing in place and takes the ports, GDSII "
-        "file, stackup and cell from the export. Your other settings (frequencies, mesh, ...) and your own code "
-        "stay. Create Model writes the script." +
-        ("\n\nEMStudio: File > Import setupEM Config with the .simcfg; <name>.py next to it takes the new ports."
-         if EMSTUDIO else ""))
+    # short message; the port differences and the rest behind "Show Details..."
+    text, informative, details = stale_message(stale, linked_scripts(data, simcfg_path), EMSTUDIO)
     box = pya.QMessageBox(pya.Application.instance().main_window())
     box.setWindowTitle("EM Export")
     box.setIcon(pya.QMessageBox.Warning)
-    if len(stale) == 1:
-        box.setText(f"The model script {names[0]} has other ports than this export ({len(stale[0][1])} differ).")
-    else:
-        box.setText(f"{len(stale)} model scripts have other ports than this export: {', '.join(names)}.")
-    box.setInformativeText("Before you simulate: open this export in setupEM, choose \"Continue with the script\" "
-                           "and press Create Model." + (" In EMStudio: import the .simcfg." if EMSTUDIO else ""))
-    box.setDetailedText("\n\n".join(details))
+    box.setText(text)
+    box.setInformativeText(informative)
+    box.setDetailedText(details)
     box.setStandardButtons(pya.QMessageBox.Ok)
     box.exec_()
 
@@ -1829,6 +1907,8 @@ def install_menu():
                     "the bounding box of the selected shapes becomes the EM region box"),
                    ("split_tool", "Split Region Tool", split_tool,
                     "click in the EM region: cut it there into two pieces; Shift+click: a horizontal cut"),
+                   ("remove_region", "Remove Region", remove_region,
+                    "remove the EM region box (all pieces) and the ports made at its edges"),
                    ("import_pieces", "Import Pieces from an Export...", import_pieces,
                     "the region boxes, their names and the ground marks of an earlier export's .simcfg")]),
                ("em_ground", "Ground", [
@@ -1853,7 +1933,10 @@ def install_menu():
                None,
                ("em_thermal", "Thermal", [
                    ("export_thermal", "Export for Thermal...", export_thermal_region, None),
-                   ("open_setupthermal", "Open Last Export in setupThermal", open_last_thermal_export, None)]))
+                   ("open_setupthermal", "Open Last Export in setupThermal", open_last_thermal_export, None)]),
+               None,
+               ("check_updates", "Check for Updates...", check_for_updates,
+                "is a newer release of klayout_em_export out? Says how to update; installs nothing"))
     icons = {"port_tool": PORT_ICON, "ground_tool": GROUND_ICON, "split_tool": SPLIT_ICON, "region_tool": REGION_ICON}
 
     def add(path, items):

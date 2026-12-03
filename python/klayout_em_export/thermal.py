@@ -11,6 +11,10 @@ drawn on the stackup's heat target layer for resistors as plain, unheated geomet
 UNHEATED_TARGET): it carries heat from the body into the contacts. Only with a stackup that has that layer; with an
 older one, whose resistors heat Activ, it is left out.
 
+An npn13G2's emitter is connected to Metal1 directly over its emitter windows, without Cont: they are drawn on the
+stackup's emitter contact layer (the technology's emitter_contacts and EMITTER_CONTACT_TARGET), a via from the
+silicon to Metal1, so the heat has that path up into the wiring. Only with a stackup that has that layer.
+
 Boundaries (constant temperatures) are chosen in setupThermal, since no default fits every assembly. The export
 writes the region outline on the first marker layer, as geometry a boundary can use, and a constant-temperature row on
 it without a target layer: a placeholder that setupThermal lists and refuses to mesh until the target is chosen.
@@ -42,7 +46,10 @@ MAP_NOTE = ("layer = marker layer of the heat source in the exported GDS and the
             "lower peak temperature); from_pdk = not bbox. "
             "outline_layer: the region outline, for boundaries chosen in setupThermal. "
             "unheated_poly_um2 = a resistor's polysilicon outside its heated body (the heads, without the contacts), "
-            "drawn unheated on its target layer; 0 when not drawn (other devices, or a stackup without that layer).")
+            "drawn unheated on its target layer; 0 when not drawn (other devices, or a stackup without that layer). "
+            "emitter_contact_um2 = an npn's emitter windows, drawn on the stackup's emitter contact layer (the "
+            "emitter's direct connection to Metal1); 0 when not drawn (other devices, or a stackup without that "
+            "layer).")
 
 
 def _stackup_numbers(stackup):
@@ -167,9 +174,10 @@ def heat_target(stackup, technology, device=None):
 
 
 class HeatSource:
-    def __init__(self, device, area, how, cut, target, unheated=None):
+    def __init__(self, device, area, how, cut, target, unheated=None, emitter=None):
         self.device = device
         self.unheated = unheated if unheated is not None else pya.Region()   # unheated poly (see the module doc)
+        self.emitter = emitter if emitter is not None else pya.Region()      # emitter contacts (see the module doc)
         self.target = target        # stackup layer whose z range and material the heat source takes
         self.area = area            # Region in dbu of the exported cell
         self.how = how              # the technology's heat_area: 'shapes', 'rule' or 'bbox' (the device's bounding box)
@@ -187,12 +195,14 @@ def heat_sources(layout, cell, stackup, technology, box=None):
     clip = _clip(layout, box)
     sources = []
     unheated_of = getattr(technology, "unheated_poly", None)
+    emitter_of = getattr(technology, "emitter_contacts", None)
     is_heat_source = getattr(technology, "is_heat_source", lambda device: True)
     for device in sorted(devices, key=lambda d: (d.bbox.left, d.bbox.bottom, d.pcell)):
         if not is_heat_source(device):
             continue            # e.g. a MOS capacitor: no power
         area, how = technology.heat_area(layout, device)
         unheated = unheated_of(layout, device) if unheated_of else pya.Region()
+        emitter = emitter_of(layout, device) if emitter_of else pya.Region()
         cut = False
         if clip is not None:
             inside = area & pya.Region(clip)
@@ -201,7 +211,8 @@ def heat_sources(layout, cell, stackup, technology, box=None):
             cut = inside.area() < area.area()
             area = inside
             unheated &= pya.Region(clip)
-        sources.append(HeatSource(device, area, how, cut, None, unheated))     # target below
+            emitter &= pya.Region(clip)
+        sources.append(HeatSource(device, area, how, cut, None, unheated, emitter))     # target below
     missing = []
     for source in sources:
         try:
@@ -327,6 +338,14 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
             unheated += source.unheated
     if unheated_layer is not None and not unheated.is_empty():
         extra[(unheated_layer.layer, 0 if unheated_layer.datatype is None else unheated_layer.datatype)] = unheated.merged()
+    emitter_name = getattr(technology, "EMITTER_CONTACT_TARGET", None)
+    emitter_layer = stackup.layer(emitter_name) if emitter_name else None
+    emitter = pya.Region()
+    if emitter_layer is not None:
+        for source in sources:
+            emitter += source.emitter
+    if not emitter.is_empty():
+        extra[(emitter_layer.layer, 0 if emitter_layer.datatype is None else emitter_layer.datatype)] = emitter.merged()
     for layer, region in markers.items():
         extra[(layer, 0)] = region
     ref = stackup.layer(REF_NAME)       # patches of an EM export's replaced devices: no part of a thermal model
@@ -345,6 +364,7 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
              "area_um2": round(s.area.area() * um2, 6), "polygons": s.area.count(), "heat_area_from": s.how,
              "target_layer": s.target,
              "unheated_poly_um2": round(s.unheated.area() * um2, 6) if s.target == unheated_name else 0.0,
+             "emitter_contact_um2": round(s.emitter.area() * um2, 6) if emitter_layer is not None else 0.0,
              "from_pdk": s.from_pdk,
              "cut_by_region": s.cut, "instance": instances.get(s.device.id, (None, None))[0],
              "lvs_name": instances.get(s.device.id, (None, None))[1]}

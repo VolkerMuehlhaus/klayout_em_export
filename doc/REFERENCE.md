@@ -14,7 +14,7 @@ summary; the arrow shows its details and buttons.
   port directions.
 - **Region**: what the export uses right now, following the selection: the bounding box of the selection, else
   the EM region box (layer 800/0), else the whole cell. A selection of port shapes only does not count (details:
-  Mark Region from Selection, Draw Region, Split Region).
+  Mark Region from Selection, Draw Region, Split Region, Remove Region).
 - **Ground**: the ground net, traced through the vias in the EM region box (or the whole cell). It is checked on
   every refresh (a very large region: Run Checks in the details). A layout without EM setup (no region box, no
   shapes on the port layers in its cell, no ground marks) whose stackup is only the last one used is not checked:
@@ -81,8 +81,12 @@ summary; the arrow shows its details and buttons.
   - A terminal whose net (traced through the vias from its pin) holds only the device's own metal is reported as
     not connected to any wiring, in the Devices step and in the export dialog: it floats in the EM model, e.g. when
     the wiring to the device was cut.
-  - Recognition needs the IHP PDK library (SG13G2 or SG13CMOS5L) loaded in KLayout. A layout without IHP devices
-    or KLayout technology gets the generic technology: no device support (tooltip of the Devices line).
+  - Recognition uses the IHP PDK library (SG13G2 or SG13CMOS5L) loaded in KLayout. Without it, KLayout keeps the
+    PDK cells as they were saved and lists them as `<defunct>SG13_dev.npn13G2`: the plug-in reads them like static
+    device cells, with their saved geometry and stored pcell parameters (the label `Ae=...` if none are stored).
+    The Devices line and the Thermal Sources line then warn "N read without the PDK library (SG13_dev not
+    loaded)"; the CLI gives `missing_library` per device. A layout without IHP devices or KLayout technology gets
+    the generic technology: no device support (tooltip of the Devices line).
 - **Ports**: one table with the ports of the cell and the ports proposed where the EM region box cuts conductors.
   - Columns: number and layer in the layout, the port, its number in the export (and the `.snp`; "outside" if it
     is not in the region), and its status: ok, its problems (incomplete, layers not drawn at the port, short
@@ -113,11 +117,17 @@ tool's how-to is its tooltip and, while it is active, the status bar):
 - **EM Panel** (the EM tools are in the toolbar while the panel is open; closed, their icons go and the menu keeps
   them)
 - **Stackup...**; **Clean Up Layout** > Remove Dummy Fill, Fill Density Holes and Merge Metal
-- **Region** > Draw Region Tool, Region from Selection, Split Region Tool, Import Pieces from an Export...
+- **Region** > Draw Region Tool, Region from Selection, Split Region Tool, Remove Region, Import Pieces from an
+  Export...
 - **Ground** > Ground Tool, Mark Selected as Ground, Use Ports (Forget the Marks)
 - **Ports** > Port Tool, Port Settings..., Port Overview
 - **Export for EM...**; **Open Last Export in setupEM**; **Create Circuit from EM Result...**
 - **Thermal** > Export for Thermal..., Open Last Export in setupThermal
+- **Check for Updates...** (also a button at the bottom of the panel): compares the installed version with the
+  latest release (the GitHub release tag of VolkerMuehlhaus/klayout_em_export) and says how to update: Tools >
+  Manage Packages, tab Update Packages, or for a development checkout (a `.git` folder in the package folder) git,
+  never the package manager. The changes since your version are under Show Details. It installs nothing and sends
+  only the plug-in's name and version. The Salt Mine may list a new release a little later than GitHub.
 
 In detail:
 
@@ -171,6 +181,18 @@ In detail:
      whole instance.
    - Both put the box into the cell shown. After Descend into an instance, that is the instance's cell, and the
      export then takes that cell too; the status bar says so.
+   - **Region > Remove Region** (button in the Region details): removes the EM region box, all pieces of a split
+     region, in one undo step. The ports made at its edges and cuts (tagged "boundary", see Ports) would no longer
+     lie on an edge: a via port would sit in the middle of a line, a port wall port on no wall. So it asks, and
+     **Yes** (the default) deletes them too; **No** keeps them. Ports drawn by hand are never deleted. With the box
+     already deleted by hand, it offers to delete the ports left at its old edges.
+   - Deleting the box by hand (Del), Undo, or moving a port shape: the panel checks again after the change. Before
+     a table action (Create, Settings, Delete, renumber) it checks that the region and the ports are still those of
+     its last check; if not, it updates the table first and does nothing, so nothing is drawn on the edge of a box
+     that is gone. Edit > Layer > Delete Layer on 800/0 deletes the box with its layer; the panel notices that too.
+   - Deleting or hiding the 800/0 entry in the Layers list does not delete the box: the export still uses it. The
+     Region line then warns "NOT SHOWN". Remove Region deletes the box; Add Other Layer Entries (right-click in the
+     Layers list) shows it again.
 6. **Export for EM...**: one dialog with everything about the export, then one click.
    - With a selection: "Selected shapes only (+ connecting vias and ports)", the default, exports just the selected
      shapes, uncut. It adds what is easy to miss when selecting: the vias that land on two selected metals, and the
@@ -204,9 +226,14 @@ In detail:
    - After the export, model scripts (`*.py` next to the GDS and in setupEM's `sim_path`) that read this GDS but
      have other ports are reported (port number, layer, direction, from/to/target; not excitation or Z0): run as
      they are, their S-parameters would not match the new port map. The warning is short (script name, number of
-     differing ports, what to do), the port list is under Show Details. Update the script by opening the export in
-     setupEM and choosing Continue with the script (setupEM 0.16 or newer):
-     ports and layout come from the export, everything else stays.
+     differing ports, what to do), the port list is under Show Details. What to do depends on whether setupEM
+     links the script to the export's `.simcfg` (setupEM 0.18.1 or newer: Create Model writes the script's name
+     into it, `model_script`, and the export keeps it):
+     - Linked: Open in setupEM continues with the script and takes the new ports into it; press Create Model
+       before you simulate. If setupEM asks "Continue with the script" or "Start from the config", both take the
+       new ports; the choice is only about the other settings.
+     - Not linked (another name, hand-written, or older): setupEM opens the `.simcfg` as a new model. To keep the
+       script: File > Edit *.py model in place, then Update from it in the bar below the menu, then Create Model.
 7. **Create Circuit from EM Result...**: after the Palace run, the EM result with the PDK devices put
    back, for ngspice, VACASK, Xyce or Spectre; see [Circuit wrapper](#circuit-wrapper-ngspice-vacask-xyce-spectre).
 
@@ -247,6 +274,10 @@ hidden; device replacement is not needed for it). The export writes:
   footprints) on `HEAT_RESISTOR`, as plain unheated shapes: it joins the body to its contacts. Only with a stackup
   that has `HEAT_RESISTOR`; needs gds2palace 0.13.0 or newer (an older one rejects the contacts passing through
   it). The thermal map lists its area per device (`unheated_poly_um2`);
+- each npn13G2's emitter windows (EmWind) on `EMITTER_CONTACT`: the emitter's direct connection to Metal1 (IHP's
+  LVS deck; no Cont there), in the stackup a tungsten via from the silicon to Metal1. Only with a stackup that has
+  `EMITTER_CONTACT` (gds2palace newer than 0.13.1). npn13G2L and npn13G2V connect their emitters through Cont,
+  which their layouts draw. The thermal map lists its area per device (`emitter_contact_um2`);
 - Activ.mask (1/20) with Activ: IHP's npn cells draw the silicon around each emitter there. The technology module
   names the datatypes the thermal export always keeps (`THERMAL_PURPOSES`, IHP: 0 and 20), together with those of
   the setupThermal files;
@@ -378,11 +409,12 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 
 | Command | Does |
 | --- | --- |
-| `status` | The plug-in version (`version`) and what the EM panel shows: stackup and metals, technology, region, ground, ports with their problems, devices, and the export checks (problems, ports left out, renumbering). |
+| `status` | The plug-in version (`version`), the cell's bounding box (`cell_bbox`), and what the EM panel shows: stackup and metals, technology, region, ground, ports with their problems, devices, and the export checks (problems, ports left out, renumbering). |
 | `add_via_port` | A via port on the metal edge nearest to `x`, `y` (within `tol`, default 0.5 µm), from that metal down to the next metal at the port, as the EM Port tool does. `metal` limits the search, `to`, `z0`, `excited` override. |
 | `add_inplane_port` | An in-plane port across the narrowest gap around `x`, `y` (within `reach`, default 20 µm). |
 | `set_port`, `remove_port` | Change (`direction`, `from`, `to`, `target`, `z0`, `excited`) or remove port `port`. |
-| `set_region` | The EM region box: `box` [x1, y1, x2, y2], or `null` to remove it; or `boxes` [[x1, y1, x2, y2], ...]: a split region, the boxes named p1, p2, ... in that order. |
+| `renumber_port` | Give port `port` the number `to`, as Move Up / Move Down / Set Number... in the panel: the ports in between shift by one place, a neighbouring number is a swap. Returns the moves (`moved`). |
+| `set_region` | The EM region box: `box` [x1, y1, x2, y2], or `null` to remove it (Remove Region: also deletes the ports made at its edges and cuts, returned as `removed_ports`, unless `keep_edge_ports: true`); or `boxes` [[x1, y1, x2, y2], ...]: a split region, the boxes named p1, p2, ... in that order. |
 | `split_region` | Split the EM region box at `at` [x, y] as the Split Region tool: a vertical cut at x, with `horizontal: true` at y. The left (lower) half keeps its name. |
 | `import_pieces` | Import Pieces: the EM region boxes with their names, the ground marks and the stackup of an earlier export's .simcfg (`from`); returns the warnings of what no longer fits. |
 | `boundary_ports` | Metals crossing the region's edge; with `create: true`, ports on those that need one (Create Proposed Ports); with `port_wall: true`, in-plane ports for a port wall. A split region: every piece, and one port wall port per piece at each cut (`cut_to` names the other piece). |
@@ -400,7 +432,8 @@ info, so the plug-in in KLayout opens it as if the steps were done by hand. The 
 
 - **KLayout:** the `KLAYOUT` environment variable, else `klayout` / `klayout_app` on the PATH, else the usual
   Windows install folders. It runs with `-zz -nc -rx`: no window, no configuration, no autorun macros.
-- **IHP PDK devices:** the device cells of the IHP PDK library (npn13G2, MOSFETs, ...) are only recognized with
-  `pdk` (the `ihp-sg13g2` folder of IHP-Open-PDK, or set `KLAYOUT_EM_EXPORT_PDK`). The library needs KLayout's own
+- **IHP PDK devices:** the device cells of the IHP PDK library (npn13G2, MOSFETs, ...) are read from the PDK with
+  `pdk` (the `ihp-sg13g2` folder of IHP-Open-PDK, or set `KLAYOUT_EM_EXPORT_PDK`). Without it they are read as
+  saved in the layout, and each device says `missing_library: "SG13_dev"` (see Devices above). The library needs KLayout's own
   Python with Qt, which is why the interface runs in KLayout and not in the `klayout` pip package.
 - **Create Circuit:** `tools/spice_wrapper.py` is already a command-line program (see above).

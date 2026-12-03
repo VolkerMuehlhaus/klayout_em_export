@@ -2,12 +2,60 @@
 
 ## Highlights
 
+- Remove Region; Check for Updates (0.6.0)
+- npn emitter contact in the thermal export: npn13G2 thermal resistance within about 1 % of IHP's model (0.6.0)
 - Stackups with a datatype per layer, and metals computed from other layers (0.5.0)
 - Create Circuit writes an xschem symbol and testbench; pins named after your nets (0.5.0)
 - MOS capacitors and the varactor replaced by ports (0.5.0)
 - Faster with large layouts; EM off when the panel is closed (0.4.0)
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
+
+## 0.6.0 (3 December 2026)
+
+Needs gds2palace 0.13.0 or newer, as 0.5.0. The npn emitter contact needs a stackup newer than gds2palace 0.13.1;
+with an older stackup the thermal export works as before, without it.
+
+### New
+
+**npn emitter contact in the thermal export.**  
+An npn13G2's emitter is connected to Metal1 directly over its emitter window, without a contact. The thermal export
+now draws the emitter windows on `EMITTER_CONTACT`, so the heat also flows through that connection into the wiring.
+An npn13G2 with 8 emitters then comes within about 1 % of the thermal resistance of IHP's transistor model (8 % above
+without it). Needs a gds2palace stackup newer than 0.13.1. [Reference](REFERENCE.md)
+
+**Remove Region.**  
+A button in the Region details (and EM > Region > Remove Region) removes the EM region box, all pieces of a split
+region. It also deletes the ports made at the box's edges and cuts (it asks; Yes is the default), since without the
+box they no longer sit on an edge. Ports drawn by hand stay. [Reference](REFERENCE.md)
+
+**Headless: renumber ports, cell size.**  
+The command line interface can now renumber a port (`renumber_port`, as Move Up / Move Down in the panel), and
+`status` gives the cell's bounding box. [Reference](REFERENCE.md#headless-use-scripts-ai-agents)
+
+**Check for Updates.**  
+EM > Check for Updates... (or the button at the bottom of the panel) tells you whether a newer release is out, what
+changed, and how to update. It installs nothing. [Reference](REFERENCE.md)
+
+### Fixes
+
+**The panel after deleting the region box by hand.**  
+After the EM region box was deleted with Del (or Undo), the panel still showed the old proposed ports, and Create
+Proposed Ports drew them on the edges of the deleted box. The panel now checks again after such a change, and before
+any table action. Deleting the region's entry in the Layers list leaves the box in the layout, and the export still
+uses it: the Region line now warns that it is not shown. [Reference](REFERENCE.md)
+
+**Up-to-date advice for model scripts with old ports.**  
+After a re-export, the warning about model scripts with other ports told you to choose "Continue with the script"
+in setupEM, a question setupEM no longer asks in most cases. It now says what to do for the script you have: a
+script linked to the export (made by Create Model from it) takes the new ports when you open the export in setupEM;
+any other script via File > Edit *.py model in place. [Reference](REFERENCE.md)
+
+**PDK devices without the PDK library.**  
+When KLayout starts without the IHP PDK (no SG13 menu), it lists the PDK cells as `<defunct>SG13_dev...`. The
+transistors were then missing without a word: no heat sources in the thermal export, "not supported" in the EM
+Devices line. Now they are read as saved in the layout, and the Devices and Sources lines warn that the PDK library is
+not loaded. [What can go wrong](userguide/klayout_em_export_userguide.md#transistors-and-resistors)
 
 ## 0.5.0 (29 November 2026)
 

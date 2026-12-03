@@ -7,7 +7,10 @@ Environment:
   KLAYOUT_EM_EXPORT_TESTDATA  optional: a folder with Palace_testcases/klayout_export/, for those two layouts.
   GDS2PALACE                  the gds2palace_ihp_sg13g2 repo (stackups, examples). Unset: next to this repo.
   IHP_PDK_ROOT                the folder that contains ihp-sg13g2 (and ihp-sg13cmos5l for test_cmos5l.py). Unset:
-                              tests/pdk (made by tests/setup_pdk.sh).
+                              klayout_em_export_pdk next to this repo (made by tests/setup_pdk.sh). Not inside the
+                              repo: KLayout searches a salt package's whole folder for technologies, so a PDK checkout
+                              in a repo linked into salt replaces the user's own sg13g2 technology (without its
+                              macros: no SG13_dev library, no SG13 menu).
   OUT                         output folder. Unset: <temp>/klayout_em_export_tests/<test name>.
 
 A test imports it after putting its own folder on sys.path (KLayout's -r does not):
@@ -21,7 +24,7 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(TESTS_DIR, ".."))
 DATA_DIR = os.path.join(TESTS_DIR, "data")
 OTHER_LAYOUTS = os.environ.get("KLAYOUT_EM_EXPORT_TESTDATA")
-PDK_ROOT = os.environ.get("IHP_PDK_ROOT") or os.path.join(TESTS_DIR, "pdk")
+PDK_ROOT = os.environ.get("IHP_PDK_ROOT") or os.path.normpath(os.path.join(REPO, "..", "klayout_em_export_pdk"))
 GDS2PALACE = os.environ.get("GDS2PALACE") or os.path.normpath(os.path.join(REPO, "..", "gds2palace_ihp_sg13g2"))
 STACKUP = os.path.join(GDS2PALACE, "XML_stackup", "latest", "IHP", "SG13G2_FEM_200um.xml")
 EXAMPLE_BCE = os.path.join(GDS2PALACE, "more_examples", "core_transistor_3port_bce")

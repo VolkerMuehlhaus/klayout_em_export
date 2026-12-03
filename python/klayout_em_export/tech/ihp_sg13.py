@@ -54,6 +54,12 @@ HEAT_TARGET_RESISTOR = "HEAT_RESISTOR"
 # a resistor's polysilicon outside its heated body (the heads under the contacts) conducts heat from the body into
 # its contacts but is not heated: the thermal export draws it on this stackup layer, as plain geometry (unheated_poly)
 UNHEATED_TARGET = HEAT_TARGET_RESISTOR
+# an npn13G2's emitter is connected to Metal1 directly over its emitter window, without Cont (IHP's LVS deck,
+# bjt_connections.lvs: connect(emwind_drw, metal1_con); npn13G2L and npn13G2V connect their emitters through Cont,
+# which their layouts draw). The thermal export draws the emitter windows on this stackup layer (gds2palace's IHP
+# stackups newer than 0.13.1: a tungsten via from the Activ top to Metal1), so the heat has that path into the wiring
+EMITTER_CONTACT_TARGET = "EMITTER_CONTACT"
+EMITTER_CONTACT_PCELLS = {"npn13G2"}
 CONT_LAYER = (6, 0)                 # Cont.drawing
 # datatypes the thermal export always keeps: the npn cells draw the silicon around each emitter on Activ.mask
 # (1/20), not Activ; without it the heat sources sit in oxide
@@ -85,20 +91,27 @@ def context(layout, stackup):
 
 
 def identify(c, ctx):
-    """(device name or None, parameters, problem or None) of cell c: a pcell of the PDK library or a static device
-    cell. problem names a library cell that cannot be evaluated (PDK library not loaded)."""
-    # a library proxy whose library was not bound when the layout was read: <defunct>SG13_dev.npn13G2(...)
+    """(device name or None, parameters, problem or None) of cell c: a pcell of the PDK library (also when the
+    library is not loaded) or a static device cell. problem: always None here (the interface allows a technology to
+    name a library cell it cannot read)."""
     qname = c.qname().replace("<defunct>", "").split("(")[0]
     if qname.startswith(LIBRARY + "."):
         decl = c.pcell_declaration()
-        if decl is None:
-            return None, {}, qname + " (PDK library not loaded)"
+        # a library proxy whose library was not loaded when the layout was read (a cold proxy, shown as
+        # <defunct>SG13_dev.npn13G2): KLayout keeps its geometry and its stored pcell parameters, so it is read like
+        # a static device cell, with those parameters (devices.find_devices notes the missing library)
+        name = decl.name() if decl is not None else qname[len(LIBRARY) + 1:]
         values = c.pcell_parameters_by_name()
-        return decl.name(), {k: values[k] for k in PCELL_PARAMETERS if k in values}, None
-    name = _static_name(c.name)
-    if name is None:
-        return None, {}, None
-    # a static device cell: same pins as the pcell, parameters only in its labels
+        if decl is not None or values:
+            return name, {k: values[k] for k in PCELL_PARAMETERS if k in values}, None
+        if not is_device(name):
+            return None, {}, None
+    else:
+        name = _static_name(c.name)
+        if name is None:
+            return None, {}, None
+    # a static device cell (or a cold proxy without stored parameters): same pins as the pcell, parameters only in
+    # its labels
     text_li = ctx["text_li"]
     labels = [] if text_li is None else [s.text.string for s in c.shapes(text_li).each() if s.is_text()]
     if name in RESISTOR_PCELLS:
@@ -241,6 +254,14 @@ def unheated_poly(layout, device):
     poly = _device_shapes(layout, c, (POLY_LAYER, 0)) - _device_shapes(layout, c, POLYRES_LAYER)
     poly -= _device_shapes(layout, c, CONT_LAYER)
     return poly.transformed(device.trans).merged()
+
+
+def emitter_contacts(layout, device):
+    """Region (in the searched cell) of the device's emitter windows where they connect to Metal1 directly
+    (EMITTER_CONTACT_PCELLS); empty for other devices."""
+    if device.pcell not in EMITTER_CONTACT_PCELLS:
+        return pya.Region()
+    return _device_shapes(layout, layout.cell(device.cell_index), EMWIND_LAYER).transformed(device.trans).merged()
 
 
 def heat_targets(device):

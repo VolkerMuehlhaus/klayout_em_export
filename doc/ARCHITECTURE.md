@@ -40,9 +40,15 @@ port shapes) and setupEM's `.simcfg` format.
 - **Tested with** KLayout 0.29.4 on Windows and 0.30.12 on Linux; `api-version` in `grain.xml` is 0.29.
 - **Version:** in `grain.xml` (KLayout's package manager) and `__version__` in `python/klayout_em_export/__init__.py`,
   kept equal (`test_version.py`); the EM panel's title and the CLI's `status` show it. Raise both together.
-- **PDK.** Device recognition needs the SG13G2 PDK library (`SG13_dev`) loaded in KLayout. Static device cells
+- **PDK.** Device recognition uses the SG13G2 PDK library (`SG13_dev`) loaded in KLayout. Static device cells
   (exported from Cadence, `<device>_CDNS_<number>`, or saved without pcell context, `<device>$<number>`) are
-  recognized by name; an npn's parameters come from its `Ae=Nx*Ny*we*le` label.
+  recognized by name; an npn's parameters come from its `Ae=Nx*Ny*we*le` label. A pcell read while the library was
+  not loaded is a cold proxy (`<defunct>SG13_dev.npn13G2`): KLayout keeps its geometry and stored parameters
+  (`pcell_parameters_by_name`), so `identify` reads it like a static cell with those parameters, and
+  `Device.missing_library` names the library for the panel's warning and the CLI. Reason: a user whose KLayout
+  started without the PDK saw the transistors silently missing from the thermal heat sources, while everything
+  needed was in the layout. KLayout binds the proxies when the library is registered later
+  (`tests/test_defunct.py` checks the same devices, parameters and heat areas both ways).
 
 ## 3. Module map
 
@@ -57,7 +63,7 @@ modules only collect input and call the core.
 | `connectivity.py` | Traces metal through vias: the ground net (`check_ground`), shorted via ports, the net of each port (`port_nets`). Vias are traced as blocks (`via_blocks`). |
 | `dummyfill.py` | EM > Clean Up Layout > Remove Dummy Fill: floating, repeated shapes on the stackup's conductor and sheet layers (any datatype), never on via layers; deleted where they are, tile cell placements one by one, empty or unplaced cells deleted. |
 | `density.py` | EM > Clean Up Layout > Fill Density Holes and Merge Metal: density holes (cheesing) filled with gds_prepare_for_EM's hole rule, then each metal layer of the cell merged, with the metal of plain subcells placed twice or more or holding filled holes (`plain_cells`). |
-| `boundary.py` | Where conductors cross the EM region box: proposed via ports on the cut, or port wall ports; at a cut between two pieces always one port wall port per piece. |
+| `boundary.py` | Where conductors cross the EM region box: proposed via ports on the cut, or port wall ports; at a cut between two pieces always one port wall port per piece. Remove Region (`remove_region`: the boxes, and the ports made at their edges, `edge_ports`). |
 | `regions.py` | Several EM region boxes: the pieces of a split region. Names p1, p2, ... as a property on each box (`PIECE_KEY`), numbering, the cuts (shared edges), Split. |
 | `pieces.py` | The split region workflow without the GUI: each piece's ports (`piece_ports`), the cut checks, Export All (`export_pieces`: the whole region, every piece in `<name>_pieces/`, `full.simcfg`, the pieces section of the `.simcfg`, a geometry fingerprint per piece), Import Pieces. setupEM runs the pieces and joins their results. |
 | `devices.py` | Finds PDK devices (through the technology) and replaces them by a REF patch and via ports; the device shapes the export removes. |
@@ -66,13 +72,14 @@ modules only collect input and call the core.
 | `export.py` | Writes one flat cell with only the stackup's layers and the port layers, clipped and merged. |
 | `simcfg.py` | Writes or updates setupEM's `.simcfg`. |
 | `thermal.py` | The thermal export for setupThermal / gds2palace's Elmer thermal mode: the devices stay as drawn, each gets one heat source (the technology's `heat_area`) on a marker layer of its own; writes the `.tsimcfg` and `_thermalmap.json`. See [Thermal export](#thermal-export). |
+| `update.py` | Check for Updates: the latest GitHub release tag of the original repo against `__version__`, the CHANGES.md sections in between (at that tag), a development checkout (`.git` in the package folder: KLayout removes it on install) or a Salt Mine install. Standard library only (urllib, no pya); installs nothing. |
 | `lvs.py` | The schematic instance names of the heat sources, from a KLayout LVS database (`.lvsdb`). |
 | `modelcheck.py` | Finds model scripts that read an exported GDS but have other ports (stale after a re-export). |
 | `pipeline.py` | The workflow without the GUI, as data: `export_em` (the whole export), `export_checks` (what the export dialog reports), `layout_devices`, `region_ports`, the `NoUndo` view stand-in, the meta info keys. Reads no settings file: the caller passes stackup, ground marks and technology. Used by `gui.py`, the batch tests and `cli.py`. |
 | `cli.py` | Headless JSON interface, run by KLayout in batch mode (`-zz`); one command per request (status, ports, region, ground, devices, export, export_thermal). Writes changed layouts to an explicit output file, never the settings file. |
 | `tools/em_cli.py` | Plain-Python launcher for `cli.py`: finds KLayout, passes the request, prints the result. |
 | `gui.py` | Menu, dialogs (export, port settings), persistence (layout meta info and settings file), setupEM / EMStudio launch (`open_simcfg`, `launch_command`). |
-| `panel.py` | The docked EM panel: the workflow as a checklist. A tab bar switches the mode (remembered in the settings file): EM (Stackup, Region, Ground, Devices, Ports) or Thermal (Stackup, Region, Sources, Names, Boundary, with the heat source table). |
+| `panel.py` | The docked EM panel: the workflow as a checklist. A tab bar switches the mode (remembered in the settings file): EM (Stackup, Region, Ground, Devices, Ports) or Thermal (Stackup, Region, Sources, Names, Boundary, with the heat source table). It refreshes after its own actions; a change by hand (Del, Undo) only changes the selection, so it keeps a fingerprint of the region boxes and port shapes (`_fingerprint`), refreshes when it changed after a selection change, and checks it before a table action (`_up_to_date`): the rows hold the crossings and port shapes of the last refresh. |
 | `tool.py` | The EM Port tool (`pya.Plugin`): hover preview, click for a via port, Shift+click for an in-plane port. The EM Ground tool, the Split Region tool and the Draw Region tool (drag a rectangle: the EM region box). |
 | `circuit.py` | Create Circuit dialog; runs `tools/spice_wrapper.py`. |
 | `tools/spice_wrapper.py` | Port map + `.sNp` -> netlist with the PDK devices, per simulator. |
@@ -245,7 +252,12 @@ resistor of its label value), 1 mH ties per net, 1 µF DC blocks when the `.sNp`
   (`unheated_poly`: GatPoly minus PolyRes minus Cont), unheated, so the body reaches its contacts through poly and
   not only through oxide. The contact footprints are cut out because the stackup's Cont starts at the Activ level
   and passes through the poly's height; gds2palace 0.13.0 accepts the contact touching the poly at its walls in a
-  thermal model. A stackup
+  thermal model. A second thermal-only layer, `EMITTER_CONTACT` (the technology's `EMITTER_CONTACT_TARGET`,
+  `emitter_contacts`), gets each npn13G2's emitter windows: IHP's LVS deck connects the emitter window directly to
+  Metal1, without Cont, so without this layer the heat reaches the emitter's Metal1 only through 0.64 µm of oxide.
+  The npn13G2 (Nx = 8) then came out 8 % above the PDK's rth; with it, a tungsten via as Cont, within 1 % (check of
+  2026-12-01; the real material is not public, polysilicon would give +7 %). Like the heat targets it is on a GDS
+  number no layout uses, so EM models are unchanged. A stackup
   without them: `HEAT_TARGET` (IHP: `Activ`, a slab on top of EPI) for every device, as before. The export stops
   if the stackup lacks `HEAT_TARGET` or it has no thickness.
 - **Marker layers from 201 upward**, skipping every layer the stackup uses (also derived and boundary layers),
@@ -471,24 +483,28 @@ with an empty KLayout home, the repo's `python/` on the path and an output folde
 a FAIL/ERROR line, a traceback or an error exit fails a test, a missing input file only skips it, and
 `test_circuit` runs only with PORTMAP, SNP and PYTHON (an EM result). About 3 minutes. The layouts are in `tests/data`; two large ones are not in the repo, and what
 needs them skips (`tests/testpaths.py`: `KLAYOUT_EM_EXPORT_TESTDATA`, `GDS2PALACE`, `IHP_PDK_ROOT`, `OUT`). The device
-tests need the PDK: `tests/setup_pdk.sh` makes a sparse checkout of SG13G2 and SG13CMOS5L in `tests/pdk` (one
-commit for both, since SG13CMOS5L's pcells are SG13G2's code), `tests/pdk_env.py` loads one of them per KLayout run.
+tests need the PDK: `tests/setup_pdk.sh` makes a sparse checkout of SG13G2 and SG13CMOS5L in `klayout_em_export_pdk`
+next to the repo (one commit for both, since SG13CMOS5L's pcells are SG13G2's code), `tests/pdk_env.py` loads one of
+them per KLayout run. Not inside the repo: KLayout searches a salt package's whole folder for technologies, and in a
+KLayout with this repo linked into salt the checkout's sg13g2.lyt, without the PDK's macros, replaced the user's own
+sg13g2 technology (no SG13_dev library, no SG13 menu).
 
 | Area | Tests |
 | --- | --- |
 | Export, selection, simcfg | `test_export.py`, `test_selection.py`, `test_simcfg.py`, `test_modelcheck.py` (the last two also plain Python) |
 | Thermal export | `test_thermal.py`: the cascode, one heat source per device equal to the PDK's heat shapes, marker layers past 299 around the stackup's, no ports or REF patches, export again keeps powers, boundaries and instance names; names from IHP's LVS deck, flat and with a subcircuit (PDK and `klayout_em_export_tests/testcases/lvs_cascode` needed) |
-| Version | `test_version.py` (plain Python): `grain.xml` and `__version__` agree (the EM panel's title shows it), the user's guide names it |
+| Version | `test_version.py` (plain Python): `grain.xml` and `__version__` agree (the EM panel's title shows it), the user's guide names it; `test_update.py` (plain Python, no network: a fake fetch): Check for Updates with a newer, the same and an older release, the change log shown, a failed request |
 | Stackup parser | `test_stackup_drift.py` (plain Python): z positions against gds2palace's `util_stackup_reader.py` for every stackup in the sibling repos `gds2palace_ihp_sg13g2` and `EMStudio` |
 | Ports | `test_ports.py`, `test_locate.py`, `test_numbering.py`, `test_portlayers.py`, `test_boundary.py` |
 | Ground and nets | `test_ground.py`, `test_unconnected.py`, `test_density.py` (Fill Density Holes and Merge Metal: the rule, what is merged and what stays, exact geometry on the FMD layouts if present), `test_dummyfill.py` (Remove Dummy Fill: what is fill and what stays, vias and devices unchanged on the FMD layouts) |
 | Devices | `test_devices.py`, `test_mosfets.py`, `test_resistors.py`, `test_replaced_devices.py` (selection patches, ground voting, moved devices) (PDK needed) |
 | Thermal panel | `test_panel_thermal.py`: the Thermal tab on the cascode: EM steps hidden, the heat sources with the export's layers, names from the LVS database or else the last export, a missing LVS database, the placeholder boundary and a chosen one, the EM region box (PDK and `lvs_cascode` needed) |
-| GUI pieces in batch | `test_panel.py`, `test_reopen.py` (stand-in view, own settings file), `test_open_with.py` (setupEM / EMStudio command line, which stale scripts are reported), `test_backup.py` (backup of the original layout: when, and when not), `test_panel_idle.py` (no checks for a layout without EM setup, Run Checks, a closed panel) |
+| GUI pieces in batch | `test_panel.py`, `test_remove_region.py` (Remove Region with and without the edge ports, a split region; the region box deleted by hand: the panel refreshes instead of drawing ports on the old edge), `test_reopen.py` (stand-in view, own settings file), `test_open_with.py` (setupEM / EMStudio command line, which stale scripts are reported), `test_backup.py` (backup of the original layout: when, and when not), `test_panel_idle.py` (no checks for a layout without EM setup, Run Checks, a closed panel) |
 | Technologies | `test_technology.py` (choice and generic fallback, SG13CMOS5L stackup, wrapper per port map technology) (PDK needed); `test_cmos5l.py`: SG13CMOS5L with its own PDK library, the MOSFET layout of `test_mosfets.py` plus resistors and the MOS capacitors and varactor (terminals with and without the pins' name properties), replacement, EM and thermal export, the capacitors' circuit lines |
 | Create Circuit | `test_circuit.py` (needs a Python with snp2le), `tests/simulators/` (Docker, Linux) |
 | Physics checks | `tests/resistor_palace/` (Palace), `doc/test_cascode_wrapper`, `doc/test_cascode_epi_tie` |
 | Example exports | `run_cascode_export.py`, `run_cascode_epitie_export.py`, `run_mpa_core_export.py` (through `pipeline.export_em`, as the GUI) |
+| Round trip | `roundtrip/run_roundtrip.py` (plain Python with setupEM and gds2palace, not in `run_all.py`): gds2palace's rfcmim port wall example without its ports, through the CLI (region, ground, port wall ports, renumber, export), setupEM offscreen (`roundtrip/setupem_stage.py`: the example's settings, Create Model, every dialog recorded, only information allowed), and the model files against gds2palace's `tests/golden/rfcmim_boxwall.json` with its own `tests/example_runner.py` |
 | Headless interface | `test_cli.py`: every command of `cli.py`; the cascode exported through the CLI equals `export_em` called directly (PDK needed) |
 
 The GUI itself (EM Port tool, dialogs) is checked with the user's guide capture

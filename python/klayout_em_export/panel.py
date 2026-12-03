@@ -164,6 +164,11 @@ class EMPanel(pya.QWidget):
         self._bound = set()
         self.source_rows = []       # the HeatSource of each row of sources_table
         self._lvs_cache = {}        # {(lvsdb, mtime, layout, cell): (LVS devices, notes)}
+        self._seen = None           # _fingerprint at the last refresh: the region and ports the table was made from
+        # a change by hand (Del, Undo, move) only changes the selection: check after the event, then refresh
+        self._change_timer = pya.QTimer(self)
+        self._change_timer.setSingleShot(True)
+        self._change_timer.timeout += self._check_changed
         column = pya.QVBoxLayout(self)
 
         self.mode_bar = pya.QTabBar()
@@ -196,6 +201,9 @@ class EMPanel(pya.QWidget):
                     f"draw the selection's bounding box on layer {gui.EM_REGION[0]}/{gui.EM_REGION[1]}"),
             draw_button,
             split_button,
+            _button("Remove Region", lambda: self._run(gui.remove_region),
+                    "remove the EM region box (all pieces of a split region); asks whether to delete the ports made "
+                    "at its edges and cuts too (default: yes). Undo restores both"),
             _button("Import Pieces...", lambda: self._run(gui.import_pieces),
                     "the region box(es), piece numbers and ground marks of an earlier export (its .simcfg): for this "
                     "layout reopened unsaved, a new revision of it, or another design on the same frame")],
@@ -296,6 +304,14 @@ class EMPanel(pya.QWidget):
                                            self.open_thermal_button)
         column.addWidget(self.em_buttons)
         column.addWidget(self.thermal_buttons)
+        self.update_button = _button("Check for Updates", gui.check_for_updates,
+                                     "is a newer release of klayout_em_export out? Says how to update; installs "
+                                     "nothing (also EM > Check for Updates...)")
+        self.update_button.setFlat(True)
+        row = pya.QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.update_button)
+        column.addLayout(row)
         self._show_mode()
 
         main_window = pya.Application.instance().main_window()
@@ -337,7 +353,10 @@ class EMPanel(pya.QWidget):
         if id(view) in self._bound:
             return
         self._bound.add(id(view))
-        view.on_selection_changed += self._update_region
+        view.on_selection_changed += self._selection_changed
+        # a layer deleted (Edit > Layer > Delete Layer: the shapes go) or its entry deleted or hidden in the Layers list
+        # (the shapes stay): no selection change, but the same check
+        view.on_layer_list_changed += lambda flags: self._selection_changed()
         view.on_active_cellview_changed += lambda: self.refresh()
         view.on_cellview_changed += lambda index: self.refresh()
 
@@ -345,6 +364,49 @@ class EMPanel(pya.QWidget):
         for marker in markers:
             marker._destroy()
         markers.clear()
+
+    # ---------- changes by hand ----------
+
+    @staticmethod
+    def _fingerprint(layout, cell):
+        """The region boxes and port shapes of cell (with their properties): what the table, the proposed ports and
+        the stored port shapes were made from. Deleting the region box by hand, Undo or moving a port changes it."""
+        out = []
+        for li in layout.layer_indexes():
+            info = layout.get_info(li)
+            if (info.layer, info.datatype) != tuple(gui.EM_REGION) and not 201 <= info.layer <= 299:
+                continue
+            it = cell.begin_shapes_rec(li)
+            while not it.at_end():
+                shape = it.shape()
+                out.append((info.layer, info.datatype, str(shape.bbox().transformed(it.trans())), shape.prop_id))
+                it.next()
+        return (cell.cell_index(), tuple(sorted(out)))
+
+    def _changed(self):
+        """Whether the region or the ports changed since the last refresh (by hand, not through the plug-in)."""
+        view, cv = self._view()
+        if view is None or cv.cell is None:
+            return self._seen is not None
+        return self._fingerprint(cv.layout(), cv.cell) != self._seen
+
+    def _check_changed(self):
+        if self.is_open() and self._changed():
+            self.refresh()
+
+    def _selection_changed(self):
+        self._update_region()
+        self._change_timer.start(0)         # after the event: Del may clear the selection before the shapes go
+
+    def _up_to_date(self):
+        """Before acting on table rows: they hold the crossings and port shapes of the last refresh. If the region or
+        the ports changed since (the region box deleted by hand, Undo), refresh instead: the proposed ports would be
+        drawn on the edge of a box that is gone, and a port shape deleted by hand must not be touched."""
+        if not self._changed():
+            return True
+        self.refresh()
+        gui._status("The region or the ports changed since the panel's last check: the panel is updated, try again", 10)
+        return False
 
     def refresh(self, run_checks=False):
         if not self.is_open():
@@ -363,6 +425,7 @@ class EMPanel(pya.QWidget):
             self.sources_table.setRowCount(0)
             self.source_rows = []
             self.device_rows, self.device_numbers, self.device_types = [], {}, {}
+            self._seen = None
             return
         self._bind(view)
         layout, cell = cv.layout(), cv.cell
@@ -386,6 +449,7 @@ class EMPanel(pya.QWidget):
             self.open_thermal_button.setEnabled(last is not None)
             self.open_thermal_button.setToolTip(f"open {last} in {gui.THERMAL_TOOL}, without exporting again" if last
                                                 else "this layout has no thermal export yet")
+            self._seen = self._fingerprint(layout, cell)
             return
 
         # ground and boundary: in the EM region box (else the whole cell), not in a selection - one selects metal
@@ -431,6 +495,7 @@ class EMPanel(pya.QWidget):
         self.open_button.setEnabled(last is not None)
         self.open_button.setToolTip(f"open {last} in {tool}, without exporting again (the other program: EM menu)"
                                     if last else "this layout has not been exported yet")
+        self._seen = self._fingerprint(layout, cell)     # after number_pieces, which rewrites the region boxes
 
     @staticmethod
     def _no_em_setup(layout, cell, kind):
@@ -495,8 +560,11 @@ class EMPanel(pya.QWidget):
         transistors = [d for d in devices if not d.is_resistor and d.pcell not in capacitor_pcells]
         resistors = [d for d in devices if d.is_resistor]
         self._fill_devices(devices, layout, technology)
-        lines = [f"{count} x {qname}: not supported yet" for qname, count in unknown]
-        from .devices import REF_NAME, orphaned_tags, touching_patches, unconnected_terminals
+        lines = [f"{count} x {qname}: cannot be read, not in the EM model as a device" for qname, count in unknown]
+        from .devices import REF_NAME, missing_library_note, orphaned_tags, touching_patches, unconnected_terminals
+        library_note = missing_library_note(devices)
+        if library_note:
+            lines.insert(0, library_note[1])
         # device ports end on the REF_FOR_TRANSISTOR sheet: a stackup without it cannot replace devices; Replace All
         # would only say so afterwards. Device replacement is for Palace only (gds2palace stackups have the layer).
         no_ref = stackup.layer(REF_NAME) is None and any(not d.replaced for d in devices)
@@ -536,7 +604,9 @@ class EMPanel(pya.QWidget):
             parts.append(f"{len(capacitors)} MOS capacitor(s)/varactor(s), {sum(d.replaced for d in capacitors)} "
                          "replaced")
         if unknown:
-            parts.append(f"{sum(c for _, c in unknown)} not supported")
+            parts.append(f"{sum(c for _, c in unknown)} cannot be read")
+        if library_note:
+            parts.append(library_note[0])
         if touching:
             parts.append(f"{len(touching)} pair(s) of REF patches touch")
         if loose:
@@ -548,7 +618,7 @@ class EMPanel(pya.QWidget):
         # an unreplaced resistor is a warning too: its sheet in the EM model lacks the PDK's width offset and contact
         # end resistance, so its R is too low (Palace: rhigh and rppd by 9 to 13 %, see tests/resistor_palace)
         state = (OK if all(d.replaced for d in devices) and not unknown and not touching and not loose and not orphans
-                 else WARN)
+                 and not library_note else WARN)
         if clip is not None and parts and (transistors or resistors or capacitors):
             parts[0] = "in the region: " + parts[0]
         self.devices_step.set(state, ", ".join(parts))
@@ -752,11 +822,16 @@ class EMPanel(pya.QWidget):
         split = bool(self.pieces) and selection is None and not self._thermal()
         self.piece_label.setVisible(split)
         self.piece_choice.setVisible(split)
+        # the box is in the layout but its layer is not shown: the export still uses it
+        hidden = selection is None and box is not None and not gui.region_layer_shown(view, cv)
+        note = (f" - NOT SHOWN: layer {gui.EM_REGION[0]}/{gui.EM_REGION[1]} is hidden or not in the Layers list"
+                if hidden else "")
         if split:
             cuts = ", ".join(f"{c.a}|{c.b}" for c in self.cuts) or "none (the boxes do not touch)"
-            self.region_step.set(ERROR if self.piece_problems else OK, source, "cuts: " + cuts)
+            self.region_step.set(ERROR if self.piece_problems else WARN if hidden else OK, source + note,
+                                 "cuts: " + cuts)
         else:
-            self.region_step.set(state, source + ("" if box is None else f": {box}"))
+            self.region_step.set(WARN if hidden else state, source + ("" if box is None else f": {box}") + note)
         thermal = self._thermal()
         if selection is not None:
             detail = ("The export uses the bounding box of the selection" +
@@ -770,6 +845,11 @@ class EMPanel(pya.QWidget):
                       "setupEM joins the results at the cuts (where two boxes share an edge). Lines crossing a cut get "
                       "one port wall port per piece. Split Region cuts a box at a click; moving a box keeps its number." +
                       ("\nProblems: " + "; ".join(self.piece_problems) if self.piece_problems else ""))
+        if hidden:
+            detail = (f"The EM region box is still in the layout and the export uses it, but its layer "
+                      f"{gui.EM_REGION[0]}/{gui.EM_REGION[1]} is not shown: its entry in the Layers list was deleted "
+                      "or hidden, which does not delete the box. Remove Region deletes it; to see it again, add the "
+                      "entry (Layers list: right-click > Add Other Layer Entries) or make it visible.\n" + detail)
         self.region_detail.setText(detail + "\nA selection of port shapes only does not count as a region.")
         path = gui.stackup_path(layout, "thermal" if thermal else "em")
         stackup = gui.read_stackup(path)[0] if path else None
@@ -908,9 +988,13 @@ class EMPanel(pya.QWidget):
                 parts.append(f"{from_rule} from the PDK's rule (this PDK draws no heat shapes)")
             if cut:
                 parts.append(f"{cut} cut by the region")
-            self.sources_step.set(WARN if fallback or cut else OK, ", ".join(parts) + own,
+            from .devices import missing_library_note
+            library_note = missing_library_note([s.device for s in sources])
+            if library_note:
+                parts.append(library_note[0])
+            self.sources_step.set(WARN if fallback or cut or library_note else OK, ", ".join(parts) + own,
                                   "one per device, on its own marker layer; power 0 W until set in setupThermal "
-                                  "(Load powers...)" + own_tip)
+                                  "(Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else ""))
 
     def _fill_sources(self, layout, technology, sources, layers, names):
         self.source_rows = list(sources)
@@ -1081,6 +1165,8 @@ class EMPanel(pya.QWidget):
             view.zoom_box(dbox.enlarged(margin, margin))
 
     def _activate(self, row):
+        if not self._up_to_date():
+            return
         kind, item = self.rows[row]
         if kind == "port":
             self._edit([item])
@@ -1090,6 +1176,8 @@ class EMPanel(pya.QWidget):
     def _context_menu(self, pos):
         row = self.table.rowAt(_get(pos.y))
         if row < 0:
+            return
+        if not self._up_to_date():
             return
         if row not in self._selected_rows():
             self.table.selectRow(row)
@@ -1211,4 +1299,6 @@ class EMPanel(pya.QWidget):
         gui._status(f"port(s) {', '.join(map(str, numbers))} created at the cut", 10)
 
     def _create_proposed(self):
+        if not self._up_to_date():
+            return
         self._create([item for kind, item in self.rows if kind == "proposed"])

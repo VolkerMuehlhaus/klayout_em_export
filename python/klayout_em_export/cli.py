@@ -17,7 +17,7 @@ layout write it to "output" (it may be "gds" only with "overwrite": true), with 
 info, so KLayout and the plug-in open it as if the steps were done by hand. The settings file
 (~/.klayout_em_export.json) is never read or written.
 
-Commands: status, add_via_port, add_inplane_port, set_port, remove_port, boundary_ports, set_region, split_region,
+Commands: status, add_via_port, add_inplane_port, set_port, remove_port, renumber_port, boundary_ports, set_region, split_region,
 import_pieces, mark_ground, devices, export, export_thermal. See doc/REFERENCE.md, "Headless use".
 """
 import json
@@ -221,7 +221,7 @@ def cmd_status(request, layout, cell):
     devices, unknown = layout_devices(layout, cell, stackup, technology)
     check = check_ground(layout, cell, stackup, None if box is None else box.to_itype(layout.dbu), seeds, ports)
     return {
-        "version": __version__, "cell": cell.name, "stackup": stackup.path,
+        "version": __version__, "cell": cell.name, "cell_bbox": _dbox(layout, cell.bbox()), "stackup": stackup.path,
         "metals": [n for n, _ in drawn_metals(stackup)],
         "technology": technology.NAME, "technology_reason": reason,
         "region": None if box is None else [box.left, box.bottom, box.right, box.top],
@@ -229,7 +229,8 @@ def cmd_status(request, layout, cell):
         "ports": [{"port": p.number, "layer": layer, "settings": p.settings.encode() if p.settings else None,
                    "complete": is_complete(p), "problems": port_problems(p, stackup), "box": _dbox(layout, _port_box(p))}
                   for layer, p in sorted(ports.items())],
-        "devices": [{"id": d.id, "pcell": d.pcell, "replaced": d.replaced, "problems": list(d.problems)}
+        "devices": [{"id": d.id, "pcell": d.pcell, "replaced": d.replaced, "problems": list(d.problems),
+                     "missing_library": d.missing_library}
                     for d in devices],
         "unknown_devices": [{"cell": name, "count": n} for name, n in unknown],
         "export_checks": export_checks(layout, cell, stackup, ports, devices, seeds, box),
@@ -292,6 +293,26 @@ def cmd_remove_port(request, layout, cell):
     return save(request, layout, {"port": int(request["port"]), "removed_shapes": len(shapes)})
 
 
+def cmd_renumber_port(request, layout, cell):
+    """Give port 'port' the number 'to', as Move Up / Move Down / Set Number... in the panel: the ports from 'to' up
+    to (or down to) the moved one shift by one place; a neighbour number is a swap."""
+    from klayout_em_export.export import port_layer_numbers
+    from klayout_em_export.locate import create_layers
+    from klayout_em_export.ports import move_port_layers, renumber_mapping
+    stackup = stackup_of(request, layout)
+    allowed = list(port_layer_numbers(stackup))
+    layer, target = 200 + int(request.get("port", 0)), 200 + int(request.get("to", 0))
+    if layout.find_layer(layer, 0) is None:
+        raise RequestError(f"no port {request.get('port')}")
+    mapping = renumber_mapping(allowed, layer, target)
+    if not mapping:
+        raise RequestError(f"port {request.get('port')} can't get number {request.get('to')} (port numbers "
+                           f"{allowed[0] - 200}..{allowed[-1] - 200}, without the stackup's own layers)")
+    create_layers(layout, [(l, 0) for l in mapping.values()])
+    move_port_layers(layout, mapping)
+    return save(request, layout, {"moved": {str(src - 200): dst - 200 for src, dst in sorted(mapping.items())}})
+
+
 def cmd_boundary_ports(request, layout, cell):
     """Signal metals crossing the region's edge ('box', else the EM region): listed, and with 'create': true, via
     ports at those that need one (to the ground metal at the cut), as Create Proposed Ports does; with 'port_wall':
@@ -339,8 +360,13 @@ def _boundary_ports_pieces(request, layout, cell, stackup):
 
 def cmd_set_region(request, layout, cell):
     """The EM region box (layer 800/0): 'box' [x1, y1, x2, y2] µm, or null to remove it; or 'boxes' [[x1, y1, x2,
-    y2], ...]: a split region, the boxes numbered p1, p2, ... in the order given."""
+    y2], ...]: a split region, the boxes numbered p1, p2, ... in the order given. Removing it (no 'box', no 'boxes')
+    is Remove Region: it also deletes the ports made at the region's edges and cuts, unless 'keep_edge_ports': true."""
+    from klayout_em_export.boundary import remove_region
     from klayout_em_export.regions import Piece, set_pieces
+    if not request.get("box") and not request.get("boxes"):
+        _, deleted = remove_region(layout, cell, ports=not request.get("keep_edge_ports"))
+        return save(request, layout, {"region": None, "removed_ports": deleted})
     li = layout.layer(*EM_REGION)
     cell.shapes(li).clear()
     if request.get("boxes"):
@@ -441,7 +467,7 @@ def cmd_devices(request, layout, cell):
         raise RequestError(f"unknown devices action {action!r} (list, replace, unreplace)")
     devices, unknown = layout_devices(layout, cell, stackup, technology)
     result["devices"] = [{"id": d.id, "pcell": d.pcell, "replaced": d.replaced, "resistor": d.is_resistor,
-                          "problems": list(d.problems)} for d in devices]
+                          "problems": list(d.problems), "missing_library": d.missing_library} for d in devices]
     result["unknown_devices"] = [{"cell": name, "count": n} for name, n in unknown]
     return save(request, layout, result) if action != "list" else result
 

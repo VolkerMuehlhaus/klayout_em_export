@@ -24,7 +24,7 @@ needs both reference planes on the cut. A via port there would not be calibrated
 import pya
 
 from .connectivity import connected_near, near_window
-from .export import port_layer_numbers
+from .export import EM_REGION, port_layer_numbers
 from .locate import create_layers, free_port_layers, next_port_layer
 from .ports import PROP_KEY, PortSettings
 from .regions import OWNER_KEY
@@ -185,6 +185,39 @@ def moved_ports(layout, cell, box):
                     out.append(info.layer - 200)
             it.next()
     return sorted(set(out))
+
+
+def edge_ports(layout, cell):
+    """[(port layer, Shape)] of the ports made at the edge of the EM region or at a cut (BOUNDARY_KEY), in cell
+    itself (create_ports draws them there). Ports drawn by hand are not tagged and never in the list."""
+    out = []
+    for li in layout.layer_indexes():
+        info = layout.get_info(li)
+        if not 201 <= info.layer <= 299:
+            continue
+        for shape in cell.shapes(li).each():
+            if shape.property(BOUNDARY_KEY) == "boundary":
+                out.append((info.layer, shape))
+    return out
+
+
+def remove_region(layout, cell, ports=True):
+    """Remove the EM region: every shape on the EM region layer in cell (all pieces of a split region), and with ports
+    the ports made at its edges and cuts (edge_ports): without the region they sit in the middle of a line, a port wall
+    port is no longer on a wall and a cut port belongs to no piece. Returns (shapes removed, sorted port numbers
+    removed). The caller opens the undo step."""
+    li = layout.find_layer(*EM_REGION)
+    removed = 0
+    if li is not None:
+        removed = cell.shapes(li).size()
+        cell.shapes(li).clear()
+    numbers = set()
+    if ports:
+        # delete after collecting: deleting while iterating a Shapes container skips shapes
+        for layer, shape in edge_ports(layout, cell):
+            numbers.add(layer - 200)
+            shape.delete()
+    return removed, sorted(numbers)
 
 
 def port_wall_sides(ports, box):
