@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-12-03, plug-in version 0.6.0
+Document version: 2026-12-03, plug-in version 0.6.1
 
 ## Contents
 [What the plug-in does](#what-the-plug-in-does)

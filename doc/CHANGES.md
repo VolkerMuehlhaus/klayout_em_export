@@ -11,7 +11,9 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
-## Next version (not released yet)
+## 0.6.1 (3 December 2026)
+
+Needs gds2palace 0.13.0 or newer, as 0.6.0.
 
 ### Fixes
 
