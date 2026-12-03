@@ -2,6 +2,8 @@
 
 ## Highlights
 
+- Remove Region; Check for Updates (0.6.0)
+- npn emitter contact in the thermal export: npn13G2 thermal resistance within about 1 % of IHP's model (0.6.0)
 - Stackups with a datatype per layer, and metals computed from other layers (0.5.0)
 - Create Circuit writes an xschem symbol and testbench; pins named after your nets (0.5.0)
 - MOS capacitors and the varactor replaced by ports (0.5.0)
@@ -9,7 +11,10 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
-## Next version (not released yet)
+## 0.6.0 (3 December 2026)
+
+Needs gds2palace 0.13.0 or newer, as 0.5.0. The npn emitter contact needs a stackup newer than gds2palace 0.13.1;
+with an older stackup the thermal export works as before, without it.
 
 ### New
 
