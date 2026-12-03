@@ -544,8 +544,15 @@ class EMPanel(pya.QWidget):
         self._fill_devices([], layout)
         self._set_exported(None)
         if stackup is None:
-            self.devices_step.set(ERROR, "needs a stackup")
-            self.devices_detail.setText("")
+            # Undo Replace needs no stackup, so the exported-model guard below must hold without one too: a layout
+            # that is the GDS file of an export's setupEM / setupThermal file and has device ports is taken as an
+            # exported model (Undo Replace would delete its device ports). Replace All needs the stackup anyway.
+            from .devices import has_device_ports
+            exported = gui.exported_model(layout) if has_device_ports(layout, cell) else None
+            self._set_exported(exported)
+            self.replace_button.setEnabled(False)
+            self.devices_step.set(ERROR, "needs a stackup" + (f" (exported EM model: {exported})" if exported else ""))
+            self.devices_detail.setText(EXPORTED_DETAIL.format(file=exported) if exported else "")
             return
         technology, reason = gui.layout_technology(layout)
         self.devices_step.summary.setToolTip(f"technology: {technology.LABEL} ({reason})")

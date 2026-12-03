@@ -102,6 +102,18 @@ tagged = sum(1 for li in cv.layout().layer_indexes() for s in cv.cell.shapes(li)
 panel._unreplace_devices()
 after = sum(1 for li in cv.layout().layer_indexes() for s in cv.cell.shapes(li).each() if s.property(202))
 check(tagged > 0 and after == tagged, f"exported model: Undo Replace does nothing ({tagged} tagged shapes kept)")
+# the same exported model with its stackup gone (the .simcfg's stackup is not in tests/data, the last one used is
+# missing): still recognized, Replace All and Undo Replace off. Before, the guard needed the stackup: Undo Replace was
+# on and deleted the device ports (here, in batch mode, its undo step crashed KLayout)
+last_used["stackup"] = os.path.join(tempfile.gettempdir(), "no_such_stackup.xml")
+panel.refresh()
+check(panel.exported == "1_St_Core_v1_em.simcfg" and "exported EM model" in text(panel.devices_step)
+      and not panel.replace_button.isEnabled() and not panel.unreplace_button.isEnabled(),
+      f"exported model without stackup: buttons off ({text(panel.devices_step)!r})")
+panel._unreplace_devices()
+after = sum(1 for li in cv.layout().layer_indexes() for s in cv.cell.shapes(li).each() if s.property(202))
+check(after == tagged, f"exported model without stackup: Undo Replace does nothing ({after} tagged shapes kept)")
+last_used["stackup"] = STACKUP
 
 # a design with devices whose replaced ports partly lost their device: still reported, buttons on. One replaced
 # npn13G2 moved 2 um up leaves its ports and REF patch behind.

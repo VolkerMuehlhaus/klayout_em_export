@@ -273,6 +273,18 @@ def device_of_tag(value):
     return value[len("device:"):].split(":")[0]
 
 
+def has_device_ports(layout, cell):
+    """Whether cell itself holds a port made by replace (DEVICE_KEY on a shape of the port layers 201..299). Reads no
+    stackup: the panel uses it when there is none."""
+    for li in layout.layer_indexes():
+        if not 201 <= layout.get_info(li).layer <= 299:
+            continue
+        for shape in cell.shapes(li).each():
+            if device_of_tag(shape.property(DEVICE_KEY)) is not None:
+                return True
+    return False
+
+
 def unreplace(view, cell, ids=None):
     """Remove the REF patches and ports made by replace (tagged with DEVICE_KEY): all, or those of the devices ids.
     Returns the number of shapes."""

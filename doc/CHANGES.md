@@ -11,6 +11,16 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
+## Next version (not released yet)
+
+### Fixes
+
+**Exported EM model with its stackup missing.**  
+On an exported EM model, Replace All and Undo Replace are off, because Undo Replace would delete the device ports.
+When the model's stackup file was missing (moved, renamed), the panel no longer recognized the exported model and
+both buttons were on. Now an exported model is recognized without its stackup too, and Replace All is off without a
+stackup. [What can go wrong](userguide/klayout_em_export_userguide.md)
+
 ## 0.6.0 (3 December 2026)
 
 Needs gds2palace 0.13.0 or newer, as 0.5.0. The npn emitter contact needs a stackup newer than gds2palace 0.13.1;
