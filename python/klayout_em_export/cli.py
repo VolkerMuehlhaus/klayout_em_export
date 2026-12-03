@@ -17,7 +17,7 @@ layout write it to "output" (it may be "gds" only with "overwrite": true), with 
 info, so KLayout and the plug-in open it as if the steps were done by hand. The settings file
 (~/.klayout_em_export.json) is never read or written.
 
-Commands: status, add_via_port, add_inplane_port, set_port, remove_port, boundary_ports, set_region, split_region,
+Commands: status, add_via_port, add_inplane_port, set_port, remove_port, renumber_port, boundary_ports, set_region, split_region,
 import_pieces, mark_ground, devices, export, export_thermal. See doc/REFERENCE.md, "Headless use".
 """
 import json
@@ -221,7 +221,7 @@ def cmd_status(request, layout, cell):
     devices, unknown = layout_devices(layout, cell, stackup, technology)
     check = check_ground(layout, cell, stackup, None if box is None else box.to_itype(layout.dbu), seeds, ports)
     return {
-        "version": __version__, "cell": cell.name, "stackup": stackup.path,
+        "version": __version__, "cell": cell.name, "cell_bbox": _dbox(layout, cell.bbox()), "stackup": stackup.path,
         "metals": [n for n, _ in drawn_metals(stackup)],
         "technology": technology.NAME, "technology_reason": reason,
         "region": None if box is None else [box.left, box.bottom, box.right, box.top],
@@ -291,6 +291,26 @@ def cmd_remove_port(request, layout, cell):
     li, shapes = _port_shape(layout, cell, request.get("port", 0))
     cell.shapes(li).clear()
     return save(request, layout, {"port": int(request["port"]), "removed_shapes": len(shapes)})
+
+
+def cmd_renumber_port(request, layout, cell):
+    """Give port 'port' the number 'to', as Move Up / Move Down / Set Number... in the panel: the ports from 'to' up
+    to (or down to) the moved one shift by one place; a neighbour number is a swap."""
+    from klayout_em_export.export import port_layer_numbers
+    from klayout_em_export.locate import create_layers
+    from klayout_em_export.ports import move_port_layers, renumber_mapping
+    stackup = stackup_of(request, layout)
+    allowed = list(port_layer_numbers(stackup))
+    layer, target = 200 + int(request.get("port", 0)), 200 + int(request.get("to", 0))
+    if layout.find_layer(layer, 0) is None:
+        raise RequestError(f"no port {request.get('port')}")
+    mapping = renumber_mapping(allowed, layer, target)
+    if not mapping:
+        raise RequestError(f"port {request.get('port')} can't get number {request.get('to')} (port numbers "
+                           f"{allowed[0] - 200}..{allowed[-1] - 200}, without the stackup's own layers)")
+    create_layers(layout, [(l, 0) for l in mapping.values()])
+    move_port_layers(layout, mapping)
+    return save(request, layout, {"moved": {str(src - 200): dst - 200 for src, dst in sorted(mapping.items())}})
 
 
 def cmd_boundary_ports(request, layout, cell):

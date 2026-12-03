@@ -144,6 +144,37 @@ def ports_of(layout, cell, items, datatype=0, stackup=None, region=None):
     return ports
 
 
+def renumber_mapping(allowed, layer, target):
+    """{old layer: new layer} that gives the port on `layer` the number of `target`, both in allowed (the usable
+    port layers in order): the ports from target up to (or down to) the moved one shift by one place to make room.
+    A target next to the port is a swap (Move Up / Move Down). {} if there is nothing to move."""
+    if layer not in allowed or target not in allowed or layer == target:
+        return {}
+    i, j = allowed.index(layer), allowed.index(target)
+    chain = allowed[j:i + 1] if j < i else allowed[i:j + 1]
+    # the moved port goes to target; the others in between move one place towards where it came from
+    mapping = {layer: target}
+    if j < i:
+        mapping.update({chain[k]: chain[k + 1] for k in range(len(chain) - 1)})
+    else:
+        mapping.update({chain[k]: chain[k - 1] for k in range(1, len(chain))})
+    return mapping
+
+
+def move_port_layers(layout, mapping):
+    """Move the shapes of the port layers (datatype 0) by mapping ({old layer: new layer}), with their properties
+    (settings, device and cut tags), in every cell. The target layers must exist (locate.create_layers; in the GUI
+    before the undo step opens). The caller opens the undo step."""
+    temp = {src: layout.insert_layer(pya.LayerInfo()) for src in mapping}
+    for src in mapping:                      # all out first: a permutation must not move a shape twice
+        li = layout.find_layer(src, 0)
+        if li is not None:
+            layout.move_layer(li, temp[src])
+    for src, dst in mapping.items():
+        layout.move_layer(temp[src], layout.find_layer(dst, 0))
+        layout.delete_layer(temp[src])
+
+
 def shape_problems(port):
     """Problems of the port's shapes. Several shapes on one port layer are the elements of one port, in parallel
     (Palace multielement lumped port; needs gds2palace with multielement ports, branch multi-element-ports)."""

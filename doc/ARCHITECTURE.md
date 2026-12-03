@@ -504,6 +504,7 @@ sg13g2 technology (no SG13_dev library, no SG13 menu).
 | Create Circuit | `test_circuit.py` (needs a Python with snp2le), `tests/simulators/` (Docker, Linux) |
 | Physics checks | `tests/resistor_palace/` (Palace), `doc/test_cascode_wrapper`, `doc/test_cascode_epi_tie` |
 | Example exports | `run_cascode_export.py`, `run_cascode_epitie_export.py`, `run_mpa_core_export.py` (through `pipeline.export_em`, as the GUI) |
+| Round trip | `roundtrip/run_roundtrip.py` (plain Python with setupEM and gds2palace, not in `run_all.py`): gds2palace's rfcmim port wall example without its ports, through the CLI (region, ground, port wall ports, renumber, export), setupEM offscreen (`roundtrip/setupem_stage.py`: the example's settings, Create Model, every dialog recorded, only information allowed), and the model files against gds2palace's `tests/golden/rfcmim_boxwall.json` with its own `tests/example_runner.py` |
 | Headless interface | `test_cli.py`: every command of `cli.py`; the cascode exported through the CLI equals `export_em` called directly (PDK needed) |
 
 The GUI itself (EM Port tool, dialogs) is checked with the user's guide capture

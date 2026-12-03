@@ -24,6 +24,10 @@ A button in the Region details (and EM > Region > Remove Region) removes the EM 
 region. It also deletes the ports made at the box's edges and cuts (it asks; Yes is the default), since without the
 box they no longer sit on an edge. Ports drawn by hand stay. [Reference](REFERENCE.md)
 
+**Headless: renumber ports, cell size.**  
+The command line interface can now renumber a port (`renumber_port`, as Move Up / Move Down in the panel), and
+`status` gives the cell's bounding box. [Reference](REFERENCE.md#headless-use-scripts-ai-agents)
+
 **Check for Updates.**  
 EM > Check for Updates... (or the button at the bottom of the panel) tells you whether a newer release is out, what
 changed, and how to update. It installs nothing. [Reference](REFERENCE.md)

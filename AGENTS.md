@@ -55,6 +55,11 @@ python tests/run_all.py thermal panel   # the tests whose name contains one of t
   Its README reuses the guide's images for the cascode; the split region images come from
   `doc/userguide/capture/capture_examples.py` (KLayout, -r), `capture_setupem_set.py` (setupEM, on that export) and
   `plot_examples.py` (plot_snp).
+- Round trip through setupEM and gds2palace: `tests/roundtrip/run_roundtrip.py`, run with the Python that has
+  setupEM and gds2palace (the palace venv), about a minute, not part of `run_all.py`. gds2palace's rfcmim example
+  (port walls, reference plane shift): its ports removed, made again by the CLI, exported; setupEM creates the model
+  offscreen with every dialog recorded (only information allowed); the model files must equal gds2palace's golden
+  record of the hand-written example. Run it after a change to the export, the ports, the `.simcfg` or port walls.
 - The headless interface (`cli.py`, `tools/em_cli.py`): `test_cli.py` drives every command in batch mode. After a
   change to the export, the ports or the devices, also run one command end to end through the launcher
   (`python tools/em_cli.py status gds=... stackup=...`), which starts KLayout with `-zz -nc -rx`. New workflow logic

@@ -79,6 +79,15 @@ r = run(command="remove_port", gds=out("octa_set.gds"), port=3, output=out("octa
 check(r["ok"] and r["removed_shapes"] == 1, "remove_port 3")
 r = run(command="status", gds=out("octa_removed.gds"))
 check([p["port"] for p in r["ports"]] == [1, 2, 4, 5], f"ports after removing 3: {[p['port'] for p in r['ports']]}")
+check(len(r.get("cell_bbox") or []) == 4 and r["cell_bbox"][0] < r["cell_bbox"][2], f"cell_bbox: {r.get('cell_bbox')}")
+settings = {p["port"]: p["settings"] for p in r["ports"]}
+r = run(command="renumber_port", gds=out("octa_removed.gds"), port=2, to=1, output=out("octa_swapped.gds"))
+check(r["ok"] and r["moved"] == {"1": 2, "2": 1}, f"renumber_port 2 -> 1 is a swap: {r.get('moved')}")
+r = run(command="status", gds=out("octa_swapped.gds"))
+swapped = {p["port"]: p["settings"] for p in r["ports"]}
+check(swapped[1] == settings[2] and swapped[2] == settings[1] and swapped[4] == settings[4], "the settings moved along")
+r = run(command="renumber_port", gds=out("octa_removed.gds"), port=9, to=1, output=out("octa_x.gds"))
+check(not r["ok"] and "no port 9" in r["error"], f"renumber_port of a missing port: {r.get('error')}")
 
 r = run(command="set_region", gds=out("octa_removed.gds"), box=[20, -60, 70, 60], output=out("octa_region.gds"))
 r = run(command="status", gds=out("octa_region.gds"))

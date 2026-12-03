@@ -409,10 +409,11 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 
 | Command | Does |
 | --- | --- |
-| `status` | The plug-in version (`version`) and what the EM panel shows: stackup and metals, technology, region, ground, ports with their problems, devices, and the export checks (problems, ports left out, renumbering). |
+| `status` | The plug-in version (`version`), the cell's bounding box (`cell_bbox`), and what the EM panel shows: stackup and metals, technology, region, ground, ports with their problems, devices, and the export checks (problems, ports left out, renumbering). |
 | `add_via_port` | A via port on the metal edge nearest to `x`, `y` (within `tol`, default 0.5 µm), from that metal down to the next metal at the port, as the EM Port tool does. `metal` limits the search, `to`, `z0`, `excited` override. |
 | `add_inplane_port` | An in-plane port across the narrowest gap around `x`, `y` (within `reach`, default 20 µm). |
 | `set_port`, `remove_port` | Change (`direction`, `from`, `to`, `target`, `z0`, `excited`) or remove port `port`. |
+| `renumber_port` | Give port `port` the number `to`, as Move Up / Move Down / Set Number... in the panel: the ports in between shift by one place, a neighbouring number is a swap. Returns the moves (`moved`). |
 | `set_region` | The EM region box: `box` [x1, y1, x2, y2], or `null` to remove it (Remove Region: also deletes the ports made at its edges and cuts, returned as `removed_ports`, unless `keep_edge_ports: true`); or `boxes` [[x1, y1, x2, y2], ...]: a split region, the boxes named p1, p2, ... in that order. |
 | `split_region` | Split the EM region box at `at` [x, y] as the Split Region tool: a vertical cut at x, with `horizontal: true` at y. The left (lower) half keeps its name. |
 | `import_pieces` | Import Pieces: the EM region boxes with their names, the ground marks and the stackup of an earlier export's .simcfg (`from`); returns the warnings of what no longer fits. |
