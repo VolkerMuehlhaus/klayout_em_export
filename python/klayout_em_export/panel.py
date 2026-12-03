@@ -346,6 +346,9 @@ class EMPanel(pya.QWidget):
             return
         self._bound.add(id(view))
         view.on_selection_changed += self._selection_changed
+        # a layer deleted (Edit > Layer > Delete Layer: the shapes go) or its entry deleted or hidden in the Layers list
+        # (the shapes stay): no selection change, but the same check
+        view.on_layer_list_changed += lambda flags: self._selection_changed()
         view.on_active_cellview_changed += lambda: self.refresh()
         view.on_cellview_changed += lambda index: self.refresh()
 
@@ -811,11 +814,16 @@ class EMPanel(pya.QWidget):
         split = bool(self.pieces) and selection is None and not self._thermal()
         self.piece_label.setVisible(split)
         self.piece_choice.setVisible(split)
+        # the box is in the layout but its layer is not shown: the export still uses it
+        hidden = selection is None and box is not None and not gui.region_layer_shown(view, cv)
+        note = (f" - NOT SHOWN: layer {gui.EM_REGION[0]}/{gui.EM_REGION[1]} is hidden or not in the Layers list"
+                if hidden else "")
         if split:
             cuts = ", ".join(f"{c.a}|{c.b}" for c in self.cuts) or "none (the boxes do not touch)"
-            self.region_step.set(ERROR if self.piece_problems else OK, source, "cuts: " + cuts)
+            self.region_step.set(ERROR if self.piece_problems else WARN if hidden else OK, source + note,
+                                 "cuts: " + cuts)
         else:
-            self.region_step.set(state, source + ("" if box is None else f": {box}"))
+            self.region_step.set(WARN if hidden else state, source + ("" if box is None else f": {box}") + note)
         thermal = self._thermal()
         if selection is not None:
             detail = ("The export uses the bounding box of the selection" +
@@ -829,6 +837,11 @@ class EMPanel(pya.QWidget):
                       "setupEM joins the results at the cuts (where two boxes share an edge). Lines crossing a cut get "
                       "one port wall port per piece. Split Region cuts a box at a click; moving a box keeps its number." +
                       ("\nProblems: " + "; ".join(self.piece_problems) if self.piece_problems else ""))
+        if hidden:
+            detail = (f"The EM region box is still in the layout and the export uses it, but its layer "
+                      f"{gui.EM_REGION[0]}/{gui.EM_REGION[1]} is not shown: its entry in the Layers list was deleted "
+                      "or hidden, which does not delete the box. Remove Region deletes it; to see it again, add the "
+                      "entry (Layers list: right-click > Add Other Layer Entries) or make it visible.\n" + detail)
         self.region_detail.setText(detail + "\nA selection of port shapes only does not count as a region.")
         path = gui.stackup_path(layout, "thermal" if thermal else "em")
         stackup = gui.read_stackup(path)[0] if path else None

@@ -29,7 +29,8 @@ box they no longer sit on an edge. Ports drawn by hand stay. [Reference](REFEREN
 **The panel after deleting the region box by hand.**  
 After the EM region box was deleted with Del (or Undo), the panel still showed the old proposed ports, and Create
 Proposed Ports drew them on the edges of the deleted box. The panel now checks again after such a change, and before
-any table action. [Reference](REFERENCE.md)
+any table action. Deleting the region's entry in the Layers list leaves the box in the layout, and the export still
+uses it: the Region line now warns that it is not shown. [Reference](REFERENCE.md)
 
 **PDK devices without the PDK library.**  
 When KLayout starts without the IHP PDK (no SG13 menu), it lists the PDK cells as `<defunct>SG13_dev...`. The

@@ -118,4 +118,36 @@ check(not edge_ports(ly, top) and port_numbers(ly, top) == before,
 panel.refresh()
 check(not panel.pieces and not panel.piece_label.isVisible(), "panel: no pieces after Remove Region")
 
+# ---------- the region layer deleted in the Layers list: the box stays, but is not shown ----------
+ly, top = load()
+view = state["view"]
+view.add_missing_layers()
+panel = EMPanel()
+check("NOT SHOWN" not in panel.region_step.summary.text, f"region shown: {panel.region_step.summary.text}")
+calls = []
+panel._selection_changed = lambda: calls.append(1)     # what the layer list event calls (bound in _bind)
+panel._bound.clear()
+panel._bind(view)
+li = ly.find_layer(*EM_REGION)
+it = view.begin_layers()
+while not it.at_end() and it.current().layer_index() != li:
+    it.next()
+view.delete_layer(it)                                   # the Layers list's Delete: only the entry goes
+check(bool(calls), "deleting the entry in the Layers list is noticed (on_layer_list_changed)")
+del panel._selection_changed
+panel._update_region()
+check(region_count(ly, top) == 1, "the box is still in the layout")
+check("NOT SHOWN" in panel.region_step.summary.text and "EM region box" in panel.region_step.summary.text,
+      f"region line says it is not shown: {panel.region_step.summary.text}")
+check("still in the layout" in panel.region_detail.text, "the details explain it and name Remove Region")
+view.add_missing_layers()
+panel._update_region()
+check("NOT SHOWN" not in panel.region_step.summary.text, "shown again after Add Other Layer Entries")
+# Edit > Layer > Delete Layer: the box goes with its layer
+ly.delete_layer(ly.find_layer(*EM_REGION))
+check(panel._changed(), "the panel notices the deleted layer")
+panel._check_changed()                                  # the timer started by the layer list event
+check("whole cell" in panel.region_step.summary.text and not any(k == "proposed" for k, _ in panel.rows),
+      f"after Delete Layer: {panel.region_step.summary.text}")
+
 print("FAILED:" if failures else "all ok", len(failures))

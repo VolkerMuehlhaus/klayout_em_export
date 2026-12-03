@@ -550,6 +550,29 @@ def region_source(view, cv):
     return None, (whole + where.replace(f" in cell {cell.name}", "", 1) if descended_from(cv) else whole), None
 
 
+def region_layer_shown(view, cv):
+    """Whether the EM region layer has a visible entry in the Layers list (its group visible too). Deleting the entry
+    there, or hiding it, leaves the box in the layout: the export still uses it, unseen. True without a region box."""
+    layout = cv.layout()
+    li = layout.find_layer(*EM_REGION)
+    if li is None or cv.cell is None or cv.cell.shapes(li).is_empty():
+        return True
+    it = view.begin_layers()
+    while not it.at_end():
+        node = it.current()
+        if node.cellview() == cv.index() and node.layer_index() == li:
+            up, shown = it.dup(), True
+            while shown:
+                shown = up.current().visible
+                if up.at_top():
+                    break
+                up = up.parent()
+            if shown:
+                return True
+        it.next()
+    return False
+
+
 def descended_from(cv):
     """The name of the cell shown around the active cell when you descended into an instance, else None."""
     try:

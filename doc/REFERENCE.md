@@ -184,7 +184,10 @@ In detail:
    - Deleting the box by hand (Del), Undo, or moving a port shape: the panel checks again after the change. Before
      a table action (Create, Settings, Delete, renumber) it checks that the region and the ports are still those of
      its last check; if not, it updates the table first and does nothing, so nothing is drawn on the edge of a box
-     that is gone.
+     that is gone. Edit > Layer > Delete Layer on 800/0 deletes the box with its layer; the panel notices that too.
+   - Deleting or hiding the 800/0 entry in the Layers list does not delete the box: the export still uses it. The
+     Region line then warns "NOT SHOWN". Remove Region deletes the box; Add Other Layer Entries (right-click in the
+     Layers list) shows it again.
 6. **Export for EM...**: one dialog with everything about the export, then one click.
    - With a selection: "Selected shapes only (+ connecting vias and ports)", the default, exports just the selected
      shapes, uncut. It adds what is easy to miss when selecting: the vias that land on two selected metals, and the
