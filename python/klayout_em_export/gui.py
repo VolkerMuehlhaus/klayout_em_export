@@ -600,6 +600,48 @@ def mark_region():
         view.commit()
 
 
+def remove_region():
+    """Remove the EM region box (all pieces of a split region), and by default the ports made at its edges and cuts.
+    Also after the box was deleted by hand: then it offers to delete the ports left at the old edges."""
+    view, cv = _current()
+    if view is None:
+        return
+    layout, cell = cv.layout(), cv.cell
+    from .boundary import edge_ports, remove_region as remove
+    from .regions import region_shapes
+    boxes = len(region_shapes(layout, cell))
+    numbers = sorted({layer - 200 for layer, _ in edge_ports(layout, cell)})
+    ports = ", ".join(map(str, numbers))
+    if not boxes and not numbers:
+        pya.MessageBox.info("EM Export", f"Cell {cell.name} has no EM region box (layer {EM_REGION[0]}/"
+                            f"{EM_REGION[1]}).", pya.MessageBox.Ok)
+        return
+    with_ports = False
+    if numbers:
+        what = (f"the EM region ({boxes} pieces)" if boxes > 1 else "the EM region box") if boxes else None
+        text = (f"Remove {what}?\n\n" if what else
+                "There is no EM region box, but ports made at the edge of an earlier one are still there.\n\n")
+        text += (f"Port(s) {ports} were made at the region's edge or cuts. Without the region they no longer lie on "
+                 "its edge: a via port sits in the middle of a line, a port wall port is on no wall.\n\n"
+                 f"Yes: delete port(s) {ports}{' too' if what else ''}. "
+                 + ("No: remove the region only, keep the ports." if what else "No: keep them."))
+        answer = pya.MessageBox.question("EM Export", text,
+                                         pya.MessageBox.Yes | pya.MessageBox.No | pya.MessageBox.Cancel)
+        if answer == pya.MessageBox.Cancel or (answer == pya.MessageBox.No and not what):
+            return
+        with_ports = answer == pya.MessageBox.Yes
+    backup_original(layout)
+    view.transaction("Remove EM region")
+    try:
+        removed, deleted = remove(layout, cell, ports=with_ports)
+    finally:
+        view.commit()
+    parts = ["EM region removed"] if removed else []
+    if deleted:
+        parts.append(f"port(s) {', '.join(map(str, deleted))} deleted")
+    _status(", ".join(parts) + " (Undo restores)", 10)
+
+
 # ---------- port numbers: a port is the shapes on layer 200 + its number ----------
 
 def port_numbers(layout):
@@ -1829,6 +1871,8 @@ def install_menu():
                     "the bounding box of the selected shapes becomes the EM region box"),
                    ("split_tool", "Split Region Tool", split_tool,
                     "click in the EM region: cut it there into two pieces; Shift+click: a horizontal cut"),
+                   ("remove_region", "Remove Region", remove_region,
+                    "remove the EM region box (all pieces) and the ports made at its edges"),
                    ("import_pieces", "Import Pieces from an Export...", import_pieces,
                     "the region boxes, their names and the ground marks of an earlier export's .simcfg")]),
                ("em_ground", "Ground", [

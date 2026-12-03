@@ -14,7 +14,7 @@ summary; the arrow shows its details and buttons.
   port directions.
 - **Region**: what the export uses right now, following the selection: the bounding box of the selection, else
   the EM region box (layer 800/0), else the whole cell. A selection of port shapes only does not count (details:
-  Mark Region from Selection, Draw Region, Split Region).
+  Mark Region from Selection, Draw Region, Split Region, Remove Region).
 - **Ground**: the ground net, traced through the vias in the EM region box (or the whole cell). It is checked on
   every refresh (a very large region: Run Checks in the details). A layout without EM setup (no region box, no
   shapes on the port layers in its cell, no ground marks) whose stackup is only the last one used is not checked:
@@ -117,7 +117,8 @@ tool's how-to is its tooltip and, while it is active, the status bar):
 - **EM Panel** (the EM tools are in the toolbar while the panel is open; closed, their icons go and the menu keeps
   them)
 - **Stackup...**; **Clean Up Layout** > Remove Dummy Fill, Fill Density Holes and Merge Metal
-- **Region** > Draw Region Tool, Region from Selection, Split Region Tool, Import Pieces from an Export...
+- **Region** > Draw Region Tool, Region from Selection, Split Region Tool, Remove Region, Import Pieces from an
+  Export...
 - **Ground** > Ground Tool, Mark Selected as Ground, Use Ports (Forget the Marks)
 - **Ports** > Port Tool, Port Settings..., Port Overview
 - **Export for EM...**; **Open Last Export in setupEM**; **Create Circuit from EM Result...**
@@ -175,6 +176,15 @@ In detail:
      whole instance.
    - Both put the box into the cell shown. After Descend into an instance, that is the instance's cell, and the
      export then takes that cell too; the status bar says so.
+   - **Region > Remove Region** (button in the Region details): removes the EM region box, all pieces of a split
+     region, in one undo step. The ports made at its edges and cuts (tagged "boundary", see Ports) would no longer
+     lie on an edge: a via port would sit in the middle of a line, a port wall port on no wall. So it asks, and
+     **Yes** (the default) deletes them too; **No** keeps them. Ports drawn by hand are never deleted. With the box
+     already deleted by hand, it offers to delete the ports left at its old edges.
+   - Deleting the box by hand (Del), Undo, or moving a port shape: the panel checks again after the change. Before
+     a table action (Create, Settings, Delete, renumber) it checks that the region and the ports are still those of
+     its last check; if not, it updates the table first and does nothing, so nothing is drawn on the edge of a box
+     that is gone.
 6. **Export for EM...**: one dialog with everything about the export, then one click.
    - With a selection: "Selected shapes only (+ connecting vias and ports)", the default, exports just the selected
      shapes, uncut. It adds what is easy to miss when selecting: the vias that land on two selected metals, and the
@@ -390,7 +400,7 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 | `add_via_port` | A via port on the metal edge nearest to `x`, `y` (within `tol`, default 0.5 µm), from that metal down to the next metal at the port, as the EM Port tool does. `metal` limits the search, `to`, `z0`, `excited` override. |
 | `add_inplane_port` | An in-plane port across the narrowest gap around `x`, `y` (within `reach`, default 20 µm). |
 | `set_port`, `remove_port` | Change (`direction`, `from`, `to`, `target`, `z0`, `excited`) or remove port `port`. |
-| `set_region` | The EM region box: `box` [x1, y1, x2, y2], or `null` to remove it; or `boxes` [[x1, y1, x2, y2], ...]: a split region, the boxes named p1, p2, ... in that order. |
+| `set_region` | The EM region box: `box` [x1, y1, x2, y2], or `null` to remove it (Remove Region: also deletes the ports made at its edges and cuts, returned as `removed_ports`, unless `keep_edge_ports: true`); or `boxes` [[x1, y1, x2, y2], ...]: a split region, the boxes named p1, p2, ... in that order. |
 | `split_region` | Split the EM region box at `at` [x, y] as the Split Region tool: a vertical cut at x, with `horizontal: true` at y. The left (lower) half keeps its name. |
 | `import_pieces` | Import Pieces: the EM region boxes with their names, the ground marks and the stackup of an earlier export's .simcfg (`from`); returns the warnings of what no longer fits. |
 | `boundary_ports` | Metals crossing the region's edge; with `create: true`, ports on those that need one (Create Proposed Ports); with `port_wall: true`, in-plane ports for a port wall. A split region: every piece, and one port wall port per piece at each cut (`cut_to` names the other piece). |

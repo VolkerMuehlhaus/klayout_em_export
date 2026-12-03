@@ -86,6 +86,14 @@ check(r["region"] == [20.0, -60.0, 70.0, 60.0], f"set_region: {r['region']}")
 r = run(command="boundary_ports", gds=out("octa_region.gds"))
 check(r["ok"] and isinstance(r["crossings"], list) and r["created"] == [],
       f"boundary_ports lists {len(r.get('crossings', []))} crossing(s) without creating ports")
+r = run(command="boundary_ports", gds=out("octa_region.gds"), create=True, port_wall=True,
+        output=out("octa_bports.gds"))
+made = r.get("created", [])
+r = run(command="set_region", gds=out("octa_bports.gds"), box=None, output=out("octa_noregion.gds"))
+check(r["ok"] and r["removed_ports"] == made, f"set_region null removes the edge ports {made}: {r.get('removed_ports')}")
+r = run(command="status", gds=out("octa_noregion.gds"))
+check(r["region"] is None and [p["port"] for p in r["ports"]] == [1, 2, 4, 5],
+      f"no region, edge ports gone: {[p['port'] for p in r['ports']]}")
 
 r = run(command="export", gds=out("octa_removed.gds"), out=out("octa_em.gds"))
 check(r["ok"] and r["ports"] == 4 and r["simcfg_ports"] == 3 and r["checks"]["left_out"] == [2],

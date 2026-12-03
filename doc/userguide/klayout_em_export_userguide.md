@@ -411,6 +411,10 @@ There are three ways to set the region:
   **EM Region** tool in the toolbar (or **Draw Region** in the Region details) and drag a rectangle in the layout.
   Drawing is the easy way when a click only selects a whole instance, e.g. an inductor from the PDK.
 
+To go back to the whole cell, press **Remove Region** in the Region details (or **EM > Region > Remove Region**).
+Use it rather than deleting the box by hand: it also offers to delete the ports that were made at the box's edge
+(Yes is the default), since without the box they no longer sit on an edge. Undo brings both back.
+
 In the cascode, the region box is slightly smaller than the cell on the left. It cuts the Cas_Bias wire, the input
 of the bias divider. The plug-in sees the cut and proposes a port there:
 

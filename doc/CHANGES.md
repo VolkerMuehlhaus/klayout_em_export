@@ -19,7 +19,17 @@ now draws the emitter windows on `EMITTER_CONTACT`, so the heat also flows throu
 An npn13G2 with 8 emitters then comes within about 1 % of the thermal resistance of IHP's transistor model (8 % above
 without it). Needs a gds2palace stackup newer than 0.13.1. [Reference](REFERENCE.md)
 
+**Remove Region.**  
+A button in the Region details (and EM > Region > Remove Region) removes the EM region box, all pieces of a split
+region. It also deletes the ports made at the box's edges and cuts (it asks; Yes is the default), since without the
+box they no longer sit on an edge. Ports drawn by hand stay. [Reference](REFERENCE.md)
+
 ### Fixes
+
+**The panel after deleting the region box by hand.**  
+After the EM region box was deleted with Del (or Undo), the panel still showed the old proposed ports, and Create
+Proposed Ports drew them on the edges of the deleted box. The panel now checks again after such a change, and before
+any table action. [Reference](REFERENCE.md)
 
 **PDK devices without the PDK library.**  
 When KLayout starts without the IHP PDK (no SG13 menu), it lists the PDK cells as `<defunct>SG13_dev...`. The

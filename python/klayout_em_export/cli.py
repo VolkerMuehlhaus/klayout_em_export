@@ -340,8 +340,13 @@ def _boundary_ports_pieces(request, layout, cell, stackup):
 
 def cmd_set_region(request, layout, cell):
     """The EM region box (layer 800/0): 'box' [x1, y1, x2, y2] µm, or null to remove it; or 'boxes' [[x1, y1, x2,
-    y2], ...]: a split region, the boxes numbered p1, p2, ... in the order given."""
+    y2], ...]: a split region, the boxes numbered p1, p2, ... in the order given. Removing it (no 'box', no 'boxes')
+    is Remove Region: it also deletes the ports made at the region's edges and cuts, unless 'keep_edge_ports': true."""
+    from klayout_em_export.boundary import remove_region
     from klayout_em_export.regions import Piece, set_pieces
+    if not request.get("box") and not request.get("boxes"):
+        _, deleted = remove_region(layout, cell, ports=not request.get("keep_edge_ports"))
+        return save(request, layout, {"region": None, "removed_ports": deleted})
     li = layout.layer(*EM_REGION)
     cell.shapes(li).clear()
     if request.get("boxes"):

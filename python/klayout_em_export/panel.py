@@ -164,6 +164,11 @@ class EMPanel(pya.QWidget):
         self._bound = set()
         self.source_rows = []       # the HeatSource of each row of sources_table
         self._lvs_cache = {}        # {(lvsdb, mtime, layout, cell): (LVS devices, notes)}
+        self._seen = None           # _fingerprint at the last refresh: the region and ports the table was made from
+        # a change by hand (Del, Undo, move) only changes the selection: check after the event, then refresh
+        self._change_timer = pya.QTimer(self)
+        self._change_timer.setSingleShot(True)
+        self._change_timer.timeout += self._check_changed
         column = pya.QVBoxLayout(self)
 
         self.mode_bar = pya.QTabBar()
@@ -196,6 +201,9 @@ class EMPanel(pya.QWidget):
                     f"draw the selection's bounding box on layer {gui.EM_REGION[0]}/{gui.EM_REGION[1]}"),
             draw_button,
             split_button,
+            _button("Remove Region", lambda: self._run(gui.remove_region),
+                    "remove the EM region box (all pieces of a split region); asks whether to delete the ports made "
+                    "at its edges and cuts too (default: yes). Undo restores both"),
             _button("Import Pieces...", lambda: self._run(gui.import_pieces),
                     "the region box(es), piece numbers and ground marks of an earlier export (its .simcfg): for this "
                     "layout reopened unsaved, a new revision of it, or another design on the same frame")],
@@ -337,7 +345,7 @@ class EMPanel(pya.QWidget):
         if id(view) in self._bound:
             return
         self._bound.add(id(view))
-        view.on_selection_changed += self._update_region
+        view.on_selection_changed += self._selection_changed
         view.on_active_cellview_changed += lambda: self.refresh()
         view.on_cellview_changed += lambda index: self.refresh()
 
@@ -345,6 +353,49 @@ class EMPanel(pya.QWidget):
         for marker in markers:
             marker._destroy()
         markers.clear()
+
+    # ---------- changes by hand ----------
+
+    @staticmethod
+    def _fingerprint(layout, cell):
+        """The region boxes and port shapes of cell (with their properties): what the table, the proposed ports and
+        the stored port shapes were made from. Deleting the region box by hand, Undo or moving a port changes it."""
+        out = []
+        for li in layout.layer_indexes():
+            info = layout.get_info(li)
+            if (info.layer, info.datatype) != tuple(gui.EM_REGION) and not 201 <= info.layer <= 299:
+                continue
+            it = cell.begin_shapes_rec(li)
+            while not it.at_end():
+                shape = it.shape()
+                out.append((info.layer, info.datatype, str(shape.bbox().transformed(it.trans())), shape.prop_id))
+                it.next()
+        return (cell.cell_index(), tuple(sorted(out)))
+
+    def _changed(self):
+        """Whether the region or the ports changed since the last refresh (by hand, not through the plug-in)."""
+        view, cv = self._view()
+        if view is None or cv.cell is None:
+            return self._seen is not None
+        return self._fingerprint(cv.layout(), cv.cell) != self._seen
+
+    def _check_changed(self):
+        if self.is_open() and self._changed():
+            self.refresh()
+
+    def _selection_changed(self):
+        self._update_region()
+        self._change_timer.start(0)         # after the event: Del may clear the selection before the shapes go
+
+    def _up_to_date(self):
+        """Before acting on table rows: they hold the crossings and port shapes of the last refresh. If the region or
+        the ports changed since (the region box deleted by hand, Undo), refresh instead: the proposed ports would be
+        drawn on the edge of a box that is gone, and a port shape deleted by hand must not be touched."""
+        if not self._changed():
+            return True
+        self.refresh()
+        gui._status("The region or the ports changed since the panel's last check: the panel is updated, try again", 10)
+        return False
 
     def refresh(self, run_checks=False):
         if not self.is_open():
@@ -363,6 +414,7 @@ class EMPanel(pya.QWidget):
             self.sources_table.setRowCount(0)
             self.source_rows = []
             self.device_rows, self.device_numbers, self.device_types = [], {}, {}
+            self._seen = None
             return
         self._bind(view)
         layout, cell = cv.layout(), cv.cell
@@ -386,6 +438,7 @@ class EMPanel(pya.QWidget):
             self.open_thermal_button.setEnabled(last is not None)
             self.open_thermal_button.setToolTip(f"open {last} in {gui.THERMAL_TOOL}, without exporting again" if last
                                                 else "this layout has no thermal export yet")
+            self._seen = self._fingerprint(layout, cell)
             return
 
         # ground and boundary: in the EM region box (else the whole cell), not in a selection - one selects metal
@@ -431,6 +484,7 @@ class EMPanel(pya.QWidget):
         self.open_button.setEnabled(last is not None)
         self.open_button.setToolTip(f"open {last} in {tool}, without exporting again (the other program: EM menu)"
                                     if last else "this layout has not been exported yet")
+        self._seen = self._fingerprint(layout, cell)     # after number_pieces, which rewrites the region boxes
 
     @staticmethod
     def _no_em_setup(layout, cell, kind):
@@ -1090,6 +1144,8 @@ class EMPanel(pya.QWidget):
             view.zoom_box(dbox.enlarged(margin, margin))
 
     def _activate(self, row):
+        if not self._up_to_date():
+            return
         kind, item = self.rows[row]
         if kind == "port":
             self._edit([item])
@@ -1099,6 +1155,8 @@ class EMPanel(pya.QWidget):
     def _context_menu(self, pos):
         row = self.table.rowAt(_get(pos.y))
         if row < 0:
+            return
+        if not self._up_to_date():
             return
         if row not in self._selected_rows():
             self.table.selectRow(row)
@@ -1220,4 +1278,6 @@ class EMPanel(pya.QWidget):
         gui._status(f"port(s) {', '.join(map(str, numbers))} created at the cut", 10)
 
     def _create_proposed(self):
+        if not self._up_to_date():
+            return
         self._create([item for kind, item in self.rows if kind == "proposed"])
