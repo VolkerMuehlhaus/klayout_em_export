@@ -123,6 +123,11 @@ tool's how-to is its tooltip and, while it is active, the status bar):
 - **Ports** > Port Tool, Port Settings..., Port Overview
 - **Export for EM...**; **Open Last Export in setupEM**; **Create Circuit from EM Result...**
 - **Thermal** > Export for Thermal..., Open Last Export in setupThermal
+- **Check for Updates...** (also a button at the bottom of the panel): compares the installed version with the
+  latest release (the GitHub release tag of VolkerMuehlhaus/klayout_em_export) and says how to update: Tools >
+  Manage Packages, tab Update Packages, or for a development checkout (a `.git` folder in the package folder) git,
+  never the package manager. The changes since your version are under Show Details. It installs nothing and sends
+  only the plug-in's name and version. The Salt Mine may list a new release a little later than GitHub.
 
 In detail:
 

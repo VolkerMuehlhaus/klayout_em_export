@@ -117,8 +117,9 @@ You need:
    **Apply**.
 3. Restart KLayout.
 
-Updates come the same way, in the tab **Update Packages**. The package also brings the examples of this guide: the
-`examples` folder in the package folder, `%USERPROFILE%\KLayout\salt\klayout_em_export` on Windows,
+Updates come the same way, in the tab **Update Packages**. **EM > Check for Updates...** (or the button at the bottom
+of the EM panel) tells you whether a newer release is out and what changed. The package also brings the examples of
+this guide: the `examples` folder in the package folder, `%USERPROFILE%\KLayout\salt\klayout_em_export` on Windows,
 `~/.klayout/salt/klayout_em_export` on Linux.
 
 Without internet access, copy the `klayout_em_export` folder into the `salt` folder yourself (create it if it is not

@@ -623,6 +623,44 @@ def mark_region():
         view.commit()
 
 
+def check_for_updates():
+    """Check for Updates: compares the installed version with the latest release (update.py) and says how to update.
+    Installs nothing."""
+    from . import update
+    _status("Checking for a newer release of klayout_em_export ...", 10)
+    result = update.check()
+    title = "EM Export: Check for Updates"
+    if result.error:
+        pya.MessageBox.warning(title, f"Could not check for a newer release ({result.error}).\n\nReleases: "
+                               f"{update.RELEASES_PAGE}", pya.MessageBox.Ok)
+        return
+    if not result.newer:
+        text = (f"klayout_em_export {result.installed} is the newest release." if not result.ahead else
+                f"klayout_em_export {result.installed} is newer than the latest release ({result.latest}): a "
+                "development version.")
+        pya.MessageBox.info(title, text, pya.MessageBox.Ok)
+        return
+    box = update_dialog(result)
+    if box.exec_() == pya.QMessageBox.Yes:
+        pya.QDesktopServices.openUrl(pya.QUrl(result.url))
+
+
+def update_dialog(result):
+    """The message box for a newer release, kept short: the version and how to update; the change log only under
+    Show Details (collapsed, scrolls)."""
+    from . import update
+    box = pya.QMessageBox(pya.Application.instance().main_window())
+    box.setWindowTitle("EM Export: Check for Updates")
+    box.setIcon(pya.QMessageBox.Information)
+    box.setText(f"klayout_em_export {result.latest} is out (installed: {result.installed}).")
+    box.setInformativeText(update.how_to_update(result) + "\n\nOpen the release page?")
+    if result.changes:
+        box.setDetailedText(update.plain(result.changes))
+    box.setStandardButtons(pya.QMessageBox.Yes | pya.QMessageBox.No)
+    box.setDefaultButton(pya.QMessageBox.Yes)
+    return box
+
+
 def remove_region():
     """Remove the EM region box (all pieces of a split region), and by default the ports made at its edges and cuts.
     Also after the box was deleted by hand: then it offers to delete the ports left at the old edges."""
@@ -1920,7 +1958,10 @@ def install_menu():
                None,
                ("em_thermal", "Thermal", [
                    ("export_thermal", "Export for Thermal...", export_thermal_region, None),
-                   ("open_setupthermal", "Open Last Export in setupThermal", open_last_thermal_export, None)]))
+                   ("open_setupthermal", "Open Last Export in setupThermal", open_last_thermal_export, None)]),
+               None,
+               ("check_updates", "Check for Updates...", check_for_updates,
+                "is a newer release of klayout_em_export out? Says how to update; installs nothing"))
     icons = {"port_tool": PORT_ICON, "ground_tool": GROUND_ICON, "split_tool": SPLIT_ICON, "region_tool": REGION_ICON}
 
     def add(path, items):

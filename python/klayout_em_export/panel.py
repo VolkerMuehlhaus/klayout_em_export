@@ -304,6 +304,14 @@ class EMPanel(pya.QWidget):
                                            self.open_thermal_button)
         column.addWidget(self.em_buttons)
         column.addWidget(self.thermal_buttons)
+        self.update_button = _button("Check for Updates", gui.check_for_updates,
+                                     "is a newer release of klayout_em_export out? Says how to update; installs "
+                                     "nothing (also EM > Check for Updates...)")
+        self.update_button.setFlat(True)
+        row = pya.QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.update_button)
+        column.addLayout(row)
         self._show_mode()
 
         main_window = pya.Application.instance().main_window()
