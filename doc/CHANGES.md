@@ -36,6 +36,12 @@ Proposed Ports drew them on the edges of the deleted box. The panel now checks a
 any table action. Deleting the region's entry in the Layers list leaves the box in the layout, and the export still
 uses it: the Region line now warns that it is not shown. [Reference](REFERENCE.md)
 
+**Up-to-date advice for model scripts with old ports.**  
+After a re-export, the warning about model scripts with other ports told you to choose "Continue with the script"
+in setupEM, a question setupEM no longer asks in most cases. It now says what to do for the script you have: a
+script linked to the export (made by Create Model from it) takes the new ports when you open the export in setupEM;
+any other script via File > Edit *.py model in place. [Reference](REFERENCE.md)
+
 **PDK devices without the PDK library.**  
 When KLayout starts without the IHP PDK (no SG13 menu), it lists the PDK cells as `<defunct>SG13_dev...`. The
 transistors were then missing without a word: no heat sources in the thermal export, "not supported" in the EM

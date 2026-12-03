@@ -96,6 +96,58 @@ def describe(signature):
     return f"in-plane {direction} on {target}, layer {layer}"
 
 
+def linked_scripts(simcfg_data, simcfg_path):
+    """Normalized paths of the model scripts a .simcfg is linked to in setupEM: "written_with" (a file name in the
+    same folder, the .simcfg Create Model wrote with the script) and "model_script" (relative to the .simcfg's folder,
+    written by Create Model of a model opened from the export's .simcfg; the export keeps it). setupEM continues with
+    such a script when it opens the .simcfg and takes the new ports into it; any other script it leaves alone."""
+    folder = os.path.dirname(os.path.abspath(simcfg_path))
+    out = set()
+    for key in ("written_with", "model_script"):
+        name = simcfg_data.get(key) if isinstance(simcfg_data, dict) else None
+        if not isinstance(name, str) or not name.lower().endswith(".py"):
+            continue
+        if key == "written_with" and os.path.basename(name) != name:
+            continue
+        out.add(os.path.normcase(os.path.normpath(os.path.join(folder, name))))
+    return out
+
+
+def is_linked(script_path, linked):
+    return os.path.normcase(os.path.normpath(os.path.abspath(script_path))) in linked
+
+
+def stale_message(stale, linked, emstudio=False):
+    """(text, informative text, details) of the warning about stale scripts ([(path, [differences])] from
+    stale_scripts), kept short; linked: linked_scripts of the export's .simcfg. What to do depends on the link:
+    setupEM updates a linked script when it opens the .simcfg, but opens the .simcfg as a new model when no script is
+    linked, so another script needs Edit *.py model in place."""
+    names = [os.path.basename(path) for path, _ in stale]
+    if len(stale) == 1:
+        text = f"The model script {names[0]} has other ports than this export ({len(stale[0][1])} differ)."
+    else:
+        text = f"{len(stale)} model scripts have other ports than this export: {', '.join(names)}."
+    yes = [os.path.basename(p) for p, _ in stale if is_linked(p, linked)]
+    no = [os.path.basename(p) for p, _ in stale if not is_linked(p, linked)]
+    mixed = bool(yes) and bool(no)
+    lines = []
+    if yes:
+        lines.append((f"{', '.join(yes)}: " if mixed else "") + "Open in setupEM takes the new ports into "
+                     f"{'it' if len(yes) == 1 else 'them'}; press Create Model before you simulate.")
+    if no:
+        who = f"{', '.join(no)}: not" if mixed else ("It is not" if len(no) == 1 else "They are not")
+        lines.append(f"{who} linked to this export, so setupEM opens the "
+                     ".simcfg as a new model. To keep " + ("it" if len(no) == 1 else "one") + ": in setupEM, File > "
+                     "Edit *.py model in place, then Update from it (bar below the menu), then Create Model.")
+    details = [os.path.basename(path) + ":\n  " + "\n  ".join(diff) for path, diff in stale]
+    details.append("Run as they are, these scripts simulate the new layout with their old ports.\n\n"
+                   "If setupEM asks \"Continue with the script\" or \"Start from the config\": both take the new "
+                   "ports; the choice is only about the other settings (frequencies, mesh, ...)." +
+                   ("\n\nEMStudio: File > Import setupEM Config with the .simcfg; <name>.py next to it takes the new "
+                    "ports." if emstudio else ""))
+    return text, "\n\n".join(lines), "\n\n".join(details)
+
+
 def stale_scripts(gds_path, port_list, folders):
     """[(script path, [differences])] of the model scripts in folders that read gds_path and whose ports differ from
     port_list (the export's .simcfg port entries)."""

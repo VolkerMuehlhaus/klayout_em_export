@@ -1540,39 +1540,28 @@ def updated_on_open(stale, simcfg_path, tool):
 def _warn_stale_scripts(gds_path, simcfg_path, port_list, opened_in=None):
     """Warn about model scripts that read the exported GDS but still have other ports (made before a re-export).
     opened_in: the program the export opens right now (see updated_on_open)."""
-    from .modelcheck import stale_scripts
+    from .modelcheck import linked_scripts, stale_message, stale_scripts
     folders = [os.path.dirname(os.path.abspath(gds_path))]
+    data = {}
     try:
         with open(simcfg_path) as f:
-            sim_path = json.load(f).get("saved_values", {}).get("sim_path")
+            data = json.load(f)
+        sim_path = data.get("saved_values", {}).get("sim_path")
         if sim_path:
             folders.append(sim_path)
-    except (OSError, ValueError):
+    except (OSError, ValueError, AttributeError):
         pass
     stale = updated_on_open(stale_scripts(gds_path, port_list, folders), simcfg_path, opened_in)
     if not stale:
         return
-    # short message, the port list and the how-to behind "Show Details..."
-    names = [os.path.basename(path) for path, _ in stale]
-    details = [os.path.basename(path) + ":\n  " + "\n  ".join(diff) for path, diff in stale]
-    details.append(
-        "Run as they are, these scripts simulate the new layout with their old ports, so their S-parameters do "
-        "not match the new port map.\n\n"
-        "setupEM: \"Continue with the script\" opens the script for editing in place and takes the ports, GDSII "
-        "file, stackup and cell from the export. Your other settings (frequencies, mesh, ...) and your own code "
-        "stay. Create Model writes the script." +
-        ("\n\nEMStudio: File > Import setupEM Config with the .simcfg; <name>.py next to it takes the new ports."
-         if EMSTUDIO else ""))
+    # short message; the port differences and the rest behind "Show Details..."
+    text, informative, details = stale_message(stale, linked_scripts(data, simcfg_path), EMSTUDIO)
     box = pya.QMessageBox(pya.Application.instance().main_window())
     box.setWindowTitle("EM Export")
     box.setIcon(pya.QMessageBox.Warning)
-    if len(stale) == 1:
-        box.setText(f"The model script {names[0]} has other ports than this export ({len(stale[0][1])} differ).")
-    else:
-        box.setText(f"{len(stale)} model scripts have other ports than this export: {', '.join(names)}.")
-    box.setInformativeText("Before you simulate: open this export in setupEM, choose \"Continue with the script\" "
-                           "and press Create Model." + (" In EMStudio: import the .simcfg." if EMSTUDIO else ""))
-    box.setDetailedText("\n\n".join(details))
+    box.setText(text)
+    box.setInformativeText(informative)
+    box.setDetailedText(details)
     box.setStandardButtons(pya.QMessageBox.Ok)
     box.exec_()
 
