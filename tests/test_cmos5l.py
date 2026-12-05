@@ -91,10 +91,12 @@ def named_pins(ly):
 
 
 before = named_pins(plain_ly)
+# remove the properties, keep the shapes: from IHP-Open-PDK 0d4bb622 (December 2026) on, the pin rectangle with
+# the name property is the only one (before, MkPin also drew a plain copy), and the older PDK had it without
 for c in plain_ly.each_cell():
     for li in plain_ly.layer_indexes():
         for s in [s for s in c.shapes(li).each() if s.prop_id]:
-            c.shapes(li).erase(s)
+            s.prop_id = 0
 check(before > 0 and named_pins(plain_ly) == 0, f"name properties removed: {before} pin shapes had one")
 plain = {d.pcell: {t: [str(b) for b in boxes] for t, (_, boxes) in d.terminals.items()}
          for d in find_devices(plain_ly, plain_top, st)[0] if d.pcell in CAPACITORS}

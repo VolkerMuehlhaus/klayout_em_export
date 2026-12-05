@@ -9,7 +9,7 @@
 # SG13CMOS5L's pcell code is SG13G2's: symlinks into ihp-sg13g2 of the same commit. Git for Windows writes a symlink
 # as a text file with the target path; those are replaced by copies of their targets.
 set -euo pipefail
-REV="${1:-e73adb4045731ddec21634146d536380057f6a26}"
+REV="${1:-0d4bb622a37413d34ea02092be5797d7e3f75e9a}"
 PDK_DIR="${IHP_PDK_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)/klayout_em_export_pdk}"
 if [ -e "$PDK_DIR" ]; then echo "$PDK_DIR exists, delete it first"; exit 1; fi
 
