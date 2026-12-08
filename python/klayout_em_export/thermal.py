@@ -15,6 +15,10 @@ An npn13G2's emitter is connected to Metal1 directly over its emitter windows, w
 stackup's emitter contact layer (the technology's emitter_contacts and EMITTER_CONTACT_TARGET), a via from the
 silicon to Metal1, so the heat has that path up into the wiring. Only with a stackup that has that layer.
 
+For a coarse thermal model (gds2palace's device_heat_sources = 'coarse'), the map also gives each device that has one
+its footprint (the technology's footprint_area and FOOTPRINT_TARGET): the rectangle that replaces its heat shapes in
+such a model. The GDS and the .tsimcfg don't change: gds2palace builds the footprints from the map.
+
 Boundaries (constant temperatures) are chosen in setupThermal, since no default fits every assembly. The export
 writes the region outline on the first marker layer, as geometry a boundary can use, and a constant-temperature row on
 it without a target layer: a placeholder that setupThermal lists and refuses to mesh until the target is chosen.
@@ -49,7 +53,10 @@ MAP_NOTE = ("layer = marker layer of the heat source in the exported GDS and the
             "drawn unheated on its target layer; 0 when not drawn (other devices, or a stackup without that layer). "
             "emitter_contact_um2 = an npn's emitter windows, drawn on the stackup's emitter contact layer (the "
             "emitter's direct connection to Metal1); 0 when not drawn (other devices, or a stackup without that "
-            "layer).")
+            "layer). footprint (only devices with one) = the rectangle that replaces the heat shapes in a coarse "
+            "thermal model: rect_um in the exported GDS's coordinates, target_layer, from: shape (a shape the PDK "
+            "draws, for IHP TRANS) or bbox (the heat shapes' bounding box grown to a minimum size); cut_by_region "
+            "only when the region cut it (no coarse model for that device).")
 
 
 def _stackup_numbers(stackup):
@@ -174,8 +181,9 @@ def heat_target(stackup, technology, device=None):
 
 
 class HeatSource:
-    def __init__(self, device, area, how, cut, target, unheated=None, emitter=None):
+    def __init__(self, device, area, how, cut, target, unheated=None, emitter=None, footprint=None):
         self.device = device
+        self.footprint = footprint  # (Box in dbu of the exported cell, how, cut by the region) or None
         self.unheated = unheated if unheated is not None else pya.Region()   # unheated poly (see the module doc)
         self.emitter = emitter if emitter is not None else pya.Region()      # emitter contacts (see the module doc)
         self.target = target        # stackup layer whose z range and material the heat source takes
@@ -196,6 +204,10 @@ def heat_sources(layout, cell, stackup, technology, box=None):
     sources = []
     unheated_of = getattr(technology, "unheated_poly", None)
     emitter_of = getattr(technology, "emitter_contacts", None)
+    footprint_of = getattr(technology, "footprint_area", None)
+    footprint_target = getattr(technology, "FOOTPRINT_TARGET", None)
+    if footprint_target is not None and stackup.layer(footprint_target) is None:
+        footprint_of = None     # a stackup without the footprint's layer: no coarse model possible
     is_heat_source = getattr(technology, "is_heat_source", lambda device: True)
     for device in sorted(devices, key=lambda d: (d.bbox.left, d.bbox.bottom, d.pcell)):
         if not is_heat_source(device):
@@ -203,6 +215,11 @@ def heat_sources(layout, cell, stackup, technology, box=None):
         area, how = technology.heat_area(layout, device)
         unheated = unheated_of(layout, device) if unheated_of else pya.Region()
         emitter = emitter_of(layout, device) if emitter_of else pya.Region()
+        footprint = footprint_of(layout, device, area) if footprint_of else None
+        if footprint is not None:
+            box, footprint_how = footprint
+            cut_footprint = clip is not None and not (clip.contains(box.p1) and clip.contains(box.p2))
+            footprint = (box, footprint_how, cut_footprint)
         cut = False
         if clip is not None:
             inside = area & pya.Region(clip)
@@ -212,7 +229,7 @@ def heat_sources(layout, cell, stackup, technology, box=None):
             area = inside
             unheated &= pya.Region(clip)
             emitter &= pya.Region(clip)
-        sources.append(HeatSource(device, area, how, cut, None, unheated, emitter))     # target below
+        sources.append(HeatSource(device, area, how, cut, None, unheated, emitter, footprint))     # target below
     missing = []
     for source in sources:
         try:
@@ -222,6 +239,48 @@ def heat_sources(layout, cell, stackup, technology, box=None):
     if missing:
         raise ValueError(f"{len(missing)} device(s) in the region need a layer for their heat sources: {missing[0]}")
     return sources
+
+
+def footprint_summary(sources):
+    """About the footprints of the heat sources (coarse thermal models): {'with': [device ids], 'without': [...],
+    'from_bbox': [...] (the fallback, no shape drawn), 'cut': [...] (cut by the region: no coarse model),
+    'touching': [[id, id], ...] (footprints that overlap or touch: gds2palace refuses a coarse model with them)}."""
+    with_fp = [s for s in sources if s.footprint is not None]
+    touching = []
+    for i, a in enumerate(with_fp):
+        for b in with_fp[i + 1:]:
+            if a.footprint[0].touches(b.footprint[0]):
+                touching.append([a.device.id, b.device.id])
+    return {"with": [s.device.id for s in with_fp],
+            "without": [s.device.id for s in sources if s.footprint is None],
+            "from_bbox": [s.device.id for s in with_fp if s.footprint[1] == "bbox"],
+            "cut": [s.device.id for s in with_fp if s.footprint[2]],
+            "touching": touching}
+
+
+def describe_footprints(summary):
+    """Lines about the footprints for a tooltip or a report; none without footprints."""
+    if not summary["with"]:
+        return []
+    lines = [f"Footprints for coarse thermal models: {len(summary['with'])} of "
+             f"{len(summary['with']) + len(summary['without'])} heat sources"]
+    if summary["from_bbox"]:
+        lines.append("Footprint from the heat area's bounding box (no shape drawn): " + ", ".join(summary["from_bbox"]))
+    if summary["cut"]:
+        lines.append("Footprint cut by the region (detailed in a coarse model): " + ", ".join(summary["cut"]))
+    if summary["touching"]:
+        lines.append("Footprints that overlap or touch (no coarse model): "
+                     + ", ".join(f"{a} / {b}" for a, b in summary["touching"]))
+    return lines
+
+
+def _footprint_row(source, target, dbu):
+    box, how, cut = source.footprint
+    row = {"rect_um": [round(v * dbu, 4) for v in (box.left, box.bottom, box.right, box.top)],
+           "target_layer": target, "from": how}
+    if cut:
+        row["cut_by_region"] = True
+    return row
 
 
 def target_names(sources, default):
@@ -298,7 +357,7 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
     (user_markers). The user's own thermal markers stay on their layers, with their rows. Returns a dict: gds, tsimcfg,
     thermalmap, cellname, sources (count), bounding_box (device ids with their bounding box as heat area), from_rule
     (device ids without PDK heat shapes, whose heat area comes from the PDK's rule), cut (device ids partly outside
-    the region), kept_settings, lvs (None without lvsdb, else named (count), unnamed, conflicts, outside, notes),
+    the region), footprints (footprint_summary), kept_settings, lvs (None without lvsdb, else named (count), unnamed, conflicts, outside, notes),
     markers ({layer: 'source', 'constanttemp' or None for a marker without a row}), markers_from (the layout's
     setupThermal file the rows came from, or None), left_out ([(layer, datatype)] not in the stackup), report.
     Raises ValueError if the region has devices and the stackup no usable layer for their heat sources, or lvsdb is
@@ -369,6 +428,10 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
              "cut_by_region": s.cut, "instance": instances.get(s.device.id, (None, None))[0],
              "lvs_name": instances.get(s.device.id, (None, None))[1]}
             for layer, s in zip(source_layers, sources)]
+    footprint_target = getattr(technology, "FOOTPRINT_TARGET", None)
+    for row, s in zip(rows, sources):
+        if s.footprint is not None:
+            row["footprint"] = _footprint_row(s, footprint_target, layout.dbu)
     thermal_map = {"note": MAP_NOTE, "format": MAP_FORMAT, "technology": technology.NAME,
                    "gds": os.path.basename(gds_path), "cellname": result.cellname, "target_layer": target,
                    "outline_layer": outline_layer, "lvsdb": lvsdb and os.path.abspath(lvsdb).replace("\\", "/"),
@@ -381,7 +444,7 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
             "from_rule": [s.device.id for s in sources if s.how == "rule"],
             "cut": [s.device.id for s in sources if s.cut], "kept_settings": old_cfg is not None,
             "lvs": lvs_report, "markers": marker_kinds(markers, user_rows), "markers_from": markers_from,
-            "left_out": left_out, "report": result.report()}
+            "left_out": left_out, "footprints": footprint_summary(sources), "report": result.report()}
 
 
 def marker_preview(layout, cell, stackup, box, layout_file, gds_path, technology=None):

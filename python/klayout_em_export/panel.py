@@ -21,7 +21,8 @@ from .pieces import outer_ports, piece_ports, split_state
 from .ports import collect_ports, device_of, export_numbering, export_port_numbers, is_complete, port_problems
 from .regions import cuts_of, is_split
 from .stackup import find_layer as layer_index
-from .thermal import describe_markers, heat_sources, marker_layers, marker_preview, target_names
+from .thermal import (describe_footprints, describe_markers, footprint_summary, heat_sources, marker_layers,
+                      marker_preview, target_names)
 
 OK, WARN, ERROR = gui.OK, gui.WARN, gui.ERROR
 COLUMNS = ("#", "Layer", "Port", "Export #", "Status")
@@ -1001,7 +1002,8 @@ class EMPanel(pya.QWidget):
                 parts.append(library_note[0])
             self.sources_step.set(WARN if fallback or cut or library_note else OK, ", ".join(parts) + own,
                                   "one per device, on its own marker layer; power 0 W until set in setupThermal "
-                                  "(Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else ""))
+                                  "(Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else "")
+                                  + "".join("\n" + line for line in describe_footprints(footprint_summary(sources))))
 
     def _fill_sources(self, layout, technology, sources, layers, names):
         self.source_rows = list(sources)

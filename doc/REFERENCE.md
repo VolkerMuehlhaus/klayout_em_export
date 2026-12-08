@@ -282,7 +282,12 @@ hidden; device replacement is not needed for it). The export writes:
   names the datatypes the thermal export always keeps (`THERMAL_PURPOSES`, IHP: 0 and 20), together with those of
   the setupThermal files;
 - `<name>.tsimcfg` for setupThermal (all powers 0 W until set) and `<name>_thermalmap.json`, which says which
-  device each heat source layer belongs to.
+  device each heat source layer belongs to. For each npn it also gives a footprint (`footprint`), the rectangle
+  that replaces the device's heat shapes in a coarse thermal model of a large region (gds2palace's
+  `device_heat_sources = 'coarse'`): the `TRANS` rectangle the PDK draws around the transistor, on `Activ`, or,
+  without `TRANS`, the heat area's bounding box grown to at least 5 µm. The GDS and the `.tsimcfg` are the same
+  with and without it. The export lists footprints from that fallback, footprints cut by the region and footprints
+  that overlap or touch (the tooltip of the heat sources and the `footprints` of the headless result).
 
 **Instance names from LVS.** The powers of the devices come from your circuit simulation, per schematic instance.
 Choose the LVS database (`.lvsdb`, Thermal tab: Names, or the

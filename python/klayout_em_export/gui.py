@@ -19,7 +19,8 @@ from .selection import Selection
 from .simcfg import em_export_purposes, own_setup_files
 from .layers import polygon_at, region as layer_region
 from .stackup import Stackup, key_text
-from .thermal import describe_markers, export_thermal, heat_sources, heat_target, marker_preview, target_names
+from .thermal import (describe_footprints, describe_markers, export_thermal, footprint_summary, heat_sources,
+                      heat_target, marker_preview, target_names)
 
 # remembered choices; KLAYOUT_EM_EXPORT_SETTINGS moves the file (the tests use their own, never the user's)
 SETTINGS_FILE = (os.environ.get("KLAYOUT_EM_EXPORT_SETTINGS")
@@ -1443,6 +1444,7 @@ class ThermalExportDialog(pya.QDialog):
             tips.append("From the PDK's rule (this PDK draws no heat shapes): " + ", ".join(from_rule))
         if cut:
             tips.append("Partly outside the region: " + ", ".join(cut))
+        tips.extend(describe_footprints(footprint_summary(sources)))
         if kinds:
             tips.append("Your own markers stay on their layers: " + describe_markers(kinds, origin))
         self.sources.setText(_marked(WARN if fallback or cut or unset or not parts else OK,
