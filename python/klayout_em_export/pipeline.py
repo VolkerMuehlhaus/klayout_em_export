@@ -45,6 +45,29 @@ def layout_devices(layout, cell, stackup, technology):
     return mark_replaced(layout, cell, devices), unknown
 
 
+def metals_not_in_stackup(layout, cell, stackup, technology):
+    """Names of the technology's wiring metals (WIRING_METALS, none for the generic technology) that cell draws
+    (datatype 0, anywhere in the cell) but the stackup does not read: their shapes would be left out of the model
+    without a word. A sign of a stackup for another technology or layer set."""
+    read = set(stackup.gds_layers())
+    missing = []
+    for name, number in getattr(technology, "WIRING_METALS", ()):
+        if number in read:
+            continue
+        li = layout.find_layer(number, 0)
+        if li is not None and not cell.bbox(li).empty():
+            missing.append(name)
+    return missing
+
+
+def stackup_warning(missing):
+    """The text for metals_not_in_stackup's result, or None."""
+    if not missing:
+        return None
+    return (f"{', '.join(missing)} drawn in the layout but not in this stackup (a stackup for another technology?): "
+            "left out of the model")
+
+
 def region_ports(layout, cell, stackup, box=None, selection=None):
     """{layer: Port} of the export region: the ports of a completed selection, else those inside box (DBox, µm), else
     all of cell."""

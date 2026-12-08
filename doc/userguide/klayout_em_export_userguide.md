@@ -223,6 +223,11 @@ The stackup is stored with your layout, and used as the default for the next lay
 **What can go wrong:** use a stackup made for your simulator: from gds2palace for Palace, from gds2openEMS for
 openEMS. They look similar but contain different modelling assumptions.
 
+A new layout gets the stackup you used last, which may be for another technology. When your layout draws metals
+that the stackup does not have, the Stackup row warns and names them, e.g. "Metal1, Metal2, Metal3 drawn in the
+layout but not in this stackup". Choose the right stackup: otherwise these metals are left out of the model, and
+ports on them have problems.
+
 ### Dummy metal fill
 
 A layout ready for tape-out is full of dummy metal fill: tens of thousands of small tiles that clutter the view and

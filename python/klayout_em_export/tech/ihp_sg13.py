@@ -37,6 +37,10 @@ PIN_DATATYPE = 2                    # SG13G2 pin purpose, e.g. Metal1.pin = 8/2
 TEXT_LAYER = (63, 0)                # SG13G2 TEXT.drawing: the pin names
 NET_LABEL_DATATYPES = (25, 2)       # a net label is a text on a metal's text or pin purpose, e.g. TopMetal2.text = 134/25
 DEVICE_LEVEL = {"Activ"}            # diffusion, below Metal1: not traced as wiring (see connectivity.py)
+# the wiring metals (drawing, datatype 0): one drawn in the layout but not read by the stackup means a stackup for
+# another technology or layer set, e.g. the last one used, taken for a new layout (pipeline.metals_not_in_stackup)
+WIRING_METALS = (("Metal1", 8), ("Metal2", 10), ("Metal3", 30), ("Metal4", 50), ("Metal5", 67), ("TopMetal1", 126),
+                 ("TopMetal2", 134))
 # where the PDK's pcells mark the heat a device dissipates (sg13g2_pycell_lib/ihp/thermal.py): rectangles over each
 # MOS gate finger and npn emitter (HeatTrans) and over each resistor body stripe (HeatRes)
 HEAT_LAYERS = ((51, 0), (52, 0))    # HeatTrans.drawing, HeatRes.drawing

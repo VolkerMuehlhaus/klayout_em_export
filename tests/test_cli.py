@@ -48,6 +48,7 @@ r = run(command="status", gds=octa, stackup=STACKUP)
 check(r["ok"] and [p["port"] for p in r["ports"]] == [1, 2, 3] and not any(p["complete"] for p in r["ports"]),
       f"status: 3 ports without settings ({[p['problems'] for p in r['ports']]})")
 check(r["technology"] == "generic", f"status: technology {r['technology']} ({r['technology_reason']})")
+check(r["metals_not_in_stackup"] == [], "generic technology: no metal list, nothing reported as missing")
 from klayout_em_export import __version__
 check(r.get("version") == __version__, f"status: plug-in version {r.get('version')}")
 
@@ -123,6 +124,12 @@ check(r["ok"] and r["technology"] == "ihp_sg13" and r["ground"]["marks"] == 1,
       f"cascode status: {r.get('technology')}, ground marks {r.get('ground', {}).get('marks')}")
 check(sorted(d["pcell"] for d in r["devices"]) == ["npn13G2", "npn13G2", "rhigh", "rhigh", "rsil"],
       f"devices with the PDK library: {sorted(d['pcell'] for d in r['devices'])}")
+check(r["metals_not_in_stackup"] == [], f"every drawn metal is in the SG13G2 stackup: {r['metals_not_in_stackup']}")
+# a stackup for another layer set (SG13CMOS5L: no Metal5, no TopMetal2), as when a new layout gets the last stackup used
+cmos5l = os.path.join(os.path.dirname(STACKUP), "SG13CMOS5L_200um.xml")
+r = run(command="status", gds=cascode, cell=cell, stackup=cmos5l, pdk=PDK)
+check(r["ok"] and r["metals_not_in_stackup"] == ["Metal5", "TopMetal2"],
+      f"cascode with the SG13CMOS5L stackup: {r.get('metals_not_in_stackup')} not in the stackup")
 
 r = run(command="devices", action="unreplace", gds=cascode, cell=cell, stackup=STACKUP, pdk=PDK, output=out("c1.gds"))
 check(r["ok"] and not any(d["replaced"] for d in r["devices"]), f"unreplace: {r.get('removed_shapes')} shape(s)")

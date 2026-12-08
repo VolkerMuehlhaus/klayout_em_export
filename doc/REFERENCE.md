@@ -135,7 +135,9 @@ In detail:
    is stored in the layout (meta info, saved with it) and as the default for other layouts. The port dialog and the
    export dialog show it and can change it too. Until you choose one for a layout, the plug-in takes the stackup of
    your own setupThermal / setupEM file for it (a `.tsimcfg` / `.simcfg` next to it with this GDS file), else the
-   last one you chose; then the Stackup row says "last used, not chosen for this layout".
+   last one you chose; then the Stackup row says "last used, not chosen for this layout". For an IHP layout, the
+   Stackup row warns when the layout draws wiring metals (Metal1 to TopMetal2) that the stackup does not have, e.g.
+   an SG13G2 layout with a stackup of another technology: their shapes would be left out of the model.
    - **Clean Up Layout > Remove Dummy Fill** (once, if the layout has fill): removes the dummy metal fill of the
      current cell, one undo step. Process independent, told by what it is, not by datatype or cell names: a shape
      on a conductor or sheet layer of the stackup (any datatype) that floats (merged with the drawn metal of its
@@ -414,7 +416,7 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 
 | Command | Does |
 | --- | --- |
-| `status` | The plug-in version (`version`), the cell's bounding box (`cell_bbox`), and what the EM panel shows: stackup and metals, technology, region, ground, ports with their problems, devices, and the export checks (problems, ports left out, renumbering). |
+| `status` | The plug-in version (`version`), the cell's bounding box (`cell_bbox`), and what the EM panel shows: stackup and metals, the drawn metals the stackup lacks (`metals_not_in_stackup`), technology, region, ground, ports with their problems, devices, and the export checks (problems, ports left out, renumbering). |
 | `add_via_port` | A via port on the metal edge nearest to `x`, `y` (within `tol`, default 0.5 µm), from that metal down to the next metal at the port, as the EM Port tool does. `metal` limits the search, `to`, `z0`, `excited` override. |
 | `add_inplane_port` | An in-plane port across the narrowest gap around `x`, `y` (within `reach`, default 20 µm). |
 | `set_port`, `remove_port` | Change (`direction`, `from`, `to`, `target`, `z0`, `excited`) or remove port `port`. |

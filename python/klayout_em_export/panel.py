@@ -17,6 +17,7 @@ from .boundary import WALL_OF, find_crossings
 from .connectivity import check_ground, wiring
 from .export import marker_box
 from .lvs import assign_names, read_lvs_devices
+from .pipeline import metals_not_in_stackup, stackup_warning
 from .pieces import outer_ports, piece_ports, split_state
 from .ports import collect_ports, device_of, export_numbering, export_port_numbers, is_complete, port_problems
 from .regions import cuts_of, is_split
@@ -438,7 +439,10 @@ class EMPanel(pya.QWidget):
             self.stackup_detail.setText(path or "")
         else:
             unresolved = stackup.unresolved()
-            if unresolved:
+            missing = stackup_warning(metals_not_in_stackup(layout, cv.cell, stackup, gui.layout_technology(layout)[0]))
+            if missing:
+                self.stackup_step.set(WARN, f"{gui.stackup_label(layout, kind)[1]}: {missing}", path)
+            elif unresolved:
                 self.stackup_step.set(WARN, f"{os.path.basename(path)}: height of {', '.join(unresolved)} is not "
                                       "resolved (given by a variable), so it is left out of nets and ground", path)
             else:

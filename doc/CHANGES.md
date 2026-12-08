@@ -11,6 +11,15 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
+## Next version
+
+### New
+
+**Warning for a stackup that lacks your metals.**  
+A new layout gets the stackup you used last. When that stackup is for another technology and lacks metals your
+layout draws, the Stackup row now names them; before, only the ports on those metals showed problems, and the
+metals were left out of the model. IHP layouts only. [The stackup](userguide/klayout_em_export_userguide.md#the-stackup)
+
 ## 0.6.1 (3 December 2026)
 
 Needs gds2palace 0.13.0 or newer, as 0.6.0.
