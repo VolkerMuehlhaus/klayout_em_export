@@ -85,3 +85,23 @@ panel.port_walls.setChecked(False)
 panel.refresh()
 panel._create_proposed()
 show(panel, "after Create Proposed Ports")
+
+# a stackup for another layer set (as the last stackup used, taken for a new layout): the Stackup row names the
+# drawn metals it lacks. The layout has no KLayout technology (generic: no metal list), so as an IHP layout here.
+from klayout_em_export.tech import ihp_sg13
+_layout_technology = gui.layout_technology
+gui.layout_technology = lambda layout: (ihp_sg13, "test")
+cmos5l = os.path.join(os.path.dirname(STACKUP), "SG13CMOS5L_200um.xml")
+ly.add_meta_info(pya.LayoutMetaInfo(META_STACKUP, cmos5l, "", True))
+panel.refresh()
+text = ascii(panel.stackup_step.summary.text)
+print("stackup row with the SG13CMOS5L stackup:", text)
+if "TopMetal2" not in text or "not in this stackup" not in text:
+    print("FAIL: the Stackup row does not name the metals missing from the stackup")
+ly.add_meta_info(pya.LayoutMetaInfo(META_STACKUP, STACKUP, "", True))
+panel.refresh()
+text = ascii(panel.stackup_step.summary.text)
+print("stackup row with the SG13G2 stackup:", text)
+if "not in this stackup" in text:
+    print("FAIL: the Stackup row reports missing metals with the right stackup")
+gui.layout_technology = _layout_technology

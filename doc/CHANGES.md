@@ -2,6 +2,8 @@
 
 ## Highlights
 
+- npn emitter windows on Cont: no extra stackup layer for the thermal export (0.7.0)
+- Thermal export without the resistors (0.7.0)
 - Remove Region; Check for Updates (0.6.0)
 - npn emitter contact in the thermal export: npn13G2 thermal resistance within about 1 % of IHP's model (0.6.0)
 - Stackups with a datatype per layer, and metals computed from other layers (0.5.0)
@@ -10,6 +12,30 @@
 - Faster with large layouts; EM off when the panel is closed (0.4.0)
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
+
+## 0.7.0 (10 December 2026)
+
+### Changed
+
+**npn emitter windows on Cont.**  
+The thermal export now draws an npn13G2's emitter windows on `Cont`, next to the layout's own contacts. Before, they
+went to a separate stackup layer, `EMITTER_CONTACT`, which was a copy of `Cont`; newer gds2palace stackups no longer
+have it. The thermal model is the same, and the emitter windows are now drawn with every SG13G2 stackup. With a
+stackup that still has `EMITTER_CONTACT` they go there, as before. Update the plug-in before you use a stackup
+without that layer: version 0.6.1 leaves the emitter windows out then.
+
+### New
+
+**Thermal export without the resistors.**  
+A chip can have many resistors that dissipate almost nothing. Each of them still makes the thermal model larger and
+slower to build. With **Resistors as heat sources** switched off (Thermal tab of the panel, or the EM > Thermal
+menu), they are left out; the
+transistor temperatures stay the same. [Thermal export](REFERENCE.md)
+
+**Warning for a stackup that lacks your metals.**  
+A new layout gets the stackup you used last. When that stackup is for another technology and lacks metals your
+layout draws, the Stackup row now names them; before, only the ports on those metals showed problems, and the
+metals were left out of the model. IHP layouts only. [The stackup](userguide/klayout_em_export_userguide.md#the-stackup)
 
 ## 0.6.1 (3 December 2026)
 

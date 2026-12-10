@@ -17,11 +17,13 @@ from .boundary import WALL_OF, find_crossings
 from .connectivity import check_ground, wiring
 from .export import marker_box
 from .lvs import assign_names, read_lvs_devices
+from .pipeline import metals_not_in_stackup, stackup_warning
 from .pieces import outer_ports, piece_ports, split_state
 from .ports import collect_ports, device_of, export_numbering, export_port_numbers, is_complete, port_problems
 from .regions import cuts_of, is_split
 from .stackup import find_layer as layer_index
-from .thermal import describe_markers, heat_sources, marker_layers, marker_preview, target_names
+from .thermal import (describe_footprints, describe_markers, footprint_summary, heat_sources, marker_layers,
+                      marker_preview, target_names)
 
 OK, WARN, ERROR = gui.OK, gui.WARN, gui.ERROR
 COLUMNS = ("#", "Layer", "Port", "Export #", "Status")
@@ -249,7 +251,12 @@ class EMPanel(pya.QWidget):
         self.devices_step = Step("Devices", _details(self.devices_table, self.devices_detail, [
             self.replace_button, self.include_resistors, self.unreplace_button]))
         self.ports_step = Step("Ports")
-        self.sources_step = Step("Sources")
+        self.resistors_box = pya.QCheckBox("resistors as heat sources")
+        self.resistors_box.setChecked(True)
+        self.resistors_box.setToolTip(gui.THERMAL_RESISTORS_TIP + " (also EM > Thermal)")
+        self.resistors_box.stateChanged += self._resistors_changed
+        self.sources_step = Step("Sources", _details([self.resistors_box]))
+        self.sources_step.arrow.setChecked(True)    # the switch is seen without a click
         self.names_detail = _label()
         self.names_step = Step("Names", _details(self.names_detail, [
             _button("Choose...", self._choose_lvsdb, "the LVS database (.lvsdb) of KLayout's LVS of this layout "
@@ -437,7 +444,10 @@ class EMPanel(pya.QWidget):
             self.stackup_detail.setText(path or "")
         else:
             unresolved = stackup.unresolved()
-            if unresolved:
+            missing = stackup_warning(metals_not_in_stackup(layout, cv.cell, stackup, gui.layout_technology(layout)[0]))
+            if missing:
+                self.stackup_step.set(WARN, f"{gui.stackup_label(layout, kind)[1]}: {missing}", path)
+            elif unresolved:
                 self.stackup_step.set(WARN, f"{os.path.basename(path)}: height of {', '.join(unresolved)} is not "
                                       "resolved (given by a variable), so it is left out of nets and ground", path)
             else:
@@ -949,11 +959,26 @@ class EMPanel(pya.QWidget):
 
     # ---------- thermal ----------
 
+    def _resistors_changed(self, _state):
+        """The check box of the Sources step: the layout's setting, then the heat sources again."""
+        if getattr(self, "_setting_resistors", False):
+            return          # set by a refresh, not by the user
+        view, cv = self._view()
+        if view is None:
+            return
+        gui.set_thermal_resistors(cv.layout(), self.resistors_box.isChecked())
+        gui.sync_thermal_resistors()
+        self.refresh()
+
     def _show_thermal(self, layout, cell, stackup, box):
         """Sources, Names and Boundary steps and the heat source table, for the region box (DBox, None: whole cell)."""
         self._clear_markers(self.highlight)
         self.sources_table.setRowCount(0)
         self.source_rows = []
+        self._setting_resistors = True
+        self.resistors_box.setChecked(gui.thermal_resistors(layout))
+        self._setting_resistors = False
+        gui.sync_thermal_resistors()
         if stackup is None:
             for step in (self.sources_step, self.names_step):
                 step.set(ERROR, "needs a stackup")
@@ -964,7 +989,8 @@ class EMPanel(pya.QWidget):
         supported = getattr(technology, "HEAT_TARGET", None) is not None
         blocked = None          # devices in the region, but the stackup has no layer for their heat sources
         try:
-            sources = heat_sources(layout, cell, stackup, technology, box) if supported else []
+            resistors = gui.thermal_resistors(layout)
+            sources = heat_sources(layout, cell, stackup, technology, box, resistors) if supported else []
         except ValueError as e:
             sources, blocked = [], str(e)
         kinds, origin, _ = marker_preview(layout, cell, stackup, box, gui._layout_file(layout) or None,
@@ -995,13 +1021,16 @@ class EMPanel(pya.QWidget):
                 parts.append(f"{from_rule} from the PDK's rule (this PDK draws no heat shapes)")
             if cut:
                 parts.append(f"{cut} cut by the region")
+            if not gui.thermal_resistors(layout):
+                parts.append("resistors left out")
             from .devices import missing_library_note
             library_note = missing_library_note([s.device for s in sources])
             if library_note:
                 parts.append(library_note[0])
             self.sources_step.set(WARN if fallback or cut or library_note else OK, ", ".join(parts) + own,
                                   "one per device, on its own marker layer; power 0 W until set in setupThermal "
-                                  "(Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else ""))
+                                  "(Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else "")
+                                  + "".join("\n" + line for line in describe_footprints(footprint_summary(sources))))
 
     def _fill_sources(self, layout, technology, sources, layers, names):
         self.source_rows = list(sources)

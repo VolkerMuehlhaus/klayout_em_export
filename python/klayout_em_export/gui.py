@@ -19,7 +19,8 @@ from .selection import Selection
 from .simcfg import em_export_purposes, own_setup_files
 from .layers import polygon_at, region as layer_region
 from .stackup import Stackup, key_text
-from .thermal import describe_markers, export_thermal, heat_sources, heat_target, marker_preview, target_names
+from .thermal import (describe_footprints, describe_markers, export_thermal, footprint_summary, heat_sources,
+                      heat_target, marker_preview, target_names)
 
 # remembered choices; KLAYOUT_EM_EXPORT_SETTINGS moves the file (the tests use their own, never the user's)
 SETTINGS_FILE = (os.environ.get("KLAYOUT_EM_EXPORT_SETTINGS")
@@ -781,6 +782,7 @@ TOOLS = ALL_TOOLS if EMSTUDIO else ("setupEM",)
 THERMAL_TOOL = "setupThermal"       # opens the thermal export's .tsimcfg (setupThermal -simcfg <file>)
 META_THERMAL_OUTPUT = "klayout_em_export.thermal_output"
 META_LVSDB = "klayout_em_export.lvsdb"     # the LVS database for the thermal export's instance names
+META_THERMAL_RESISTORS = "klayout_em_export.thermal_resistors"     # "no": the thermal export leaves the resistors out
 _TOOL_HINT = {"setupEM": "e.g. <venv>\\Scripts\\setupEM.exe or <venv>/bin/setupEM",
               "setupThermal": "e.g. <venv>\\Scripts\\setupThermal.exe or <venv>/bin/setupThermal",
               "EMStudio": "e.g. C:\\Program Files\\EMStudio\\EMStudio.exe or <EMStudio folder>/EMStudio"}
@@ -879,6 +881,40 @@ def open_last_thermal_export():
         return
     open_simcfg(path, THERMAL_TOOL)
     _status(f"{THERMAL_TOOL}: {path}", 10)
+
+
+def thermal_resistors(layout):
+    """Whether this layout's thermal export has heat sources for the resistors (the default) or leaves them out."""
+    return layout_value(layout, META_THERMAL_RESISTORS) != "no"
+
+
+def set_thermal_resistors(layout, on):
+    if on != thermal_resistors(layout):
+        set_layout_value(layout, META_THERMAL_RESISTORS, "yes" if on else "no",
+                         "thermal export: heat sources for the resistors")
+
+
+THERMAL_RESISTORS_TIP = ("resistors get a heat source like the transistors. Off: none, and their polysilicon is not drawn, for a chip whose resistors carry little power: a smaller model that is built faster. They are then not in setupThermal's tables. Check their power first: load and emitter resistors can carry a large share")
+_resistors_action = None    # the menu's check mark, see sync_thermal_resistors
+
+
+def sync_thermal_resistors():
+    """Set the menu's check mark to the current layout's setting (checked without a layout: the default)."""
+    if _resistors_action is None:
+        return
+    view = pya.Application.instance().main_window().current_view()
+    layout = view.active_cellview().layout() if view is not None else None
+    _resistors_action.checked = thermal_resistors(layout) if layout is not None else True
+
+
+def toggle_thermal_resistors():
+    """EM > Thermal > Resistors as Heat Sources: switch the current layout's setting."""
+    view, cv = _current()
+    if view is None:
+        sync_thermal_resistors()
+        return
+    set_thermal_resistors(cv.layout(), not thermal_resistors(cv.layout()))
+    sync_thermal_resistors()
 
 
 def lvsdb_path(layout):
@@ -1406,7 +1442,8 @@ class ThermalExportDialog(pya.QDialog):
         self.stackup_label.setToolTip(tip)
         technology = layout_technology(self.em_layout)[0]
         try:
-            sources = heat_sources(self.em_layout, self.cell, self.stackup, technology, self.box)
+            sources = heat_sources(self.em_layout, self.cell, self.stackup, technology, self.box,
+                                   thermal_resistors(self.em_layout))
         except ValueError as e:     # devices in the region, but the stackup has no layer for their heat sources
             self.sources.setText(_marked(ERROR, "no layer for the heat sources"))
             self.sources.setToolTip(str(e))
@@ -1433,6 +1470,8 @@ class ThermalExportDialog(pya.QDialog):
             parts.append(f"{len(cut)} cut by the region")
         if unset:
             parts.append(_count(len(unset), "marker") + " without settings")
+        if not thermal_resistors(self.em_layout):
+            parts.append("resistors left out")
         tips = [f"One per device, in the z range of {target_names(sources, target or 'its heat target layer')}; "
                 "power 0 W until set in "
                 "setupThermal."]
@@ -1443,6 +1482,10 @@ class ThermalExportDialog(pya.QDialog):
             tips.append("From the PDK's rule (this PDK draws no heat shapes): " + ", ".join(from_rule))
         if cut:
             tips.append("Partly outside the region: " + ", ".join(cut))
+        tips.extend(describe_footprints(footprint_summary(sources)))
+        if not thermal_resistors(self.em_layout):
+            tips.append("Resistors are left out: no heat source, polysilicon not drawn (EM > Thermal > Resistors as "
+                        "Heat Sources, or the panel's Sources step).")
         if kinds:
             tips.append("Your own markers stay on their layers: " + describe_markers(kinds, origin))
         self.sources.setText(_marked(WARN if fallback or cut or unset or not parts else OK,
@@ -1489,7 +1532,8 @@ def export_thermal_region():
         return
     try:
         result = export_thermal(layout, cell, dialog.stackup, gds_path, layout_technology(layout)[0], box=box,
-                                lvsdb=lvsdb or None, layout_file=cv.filename() or None)
+                                lvsdb=lvsdb or None, layout_file=cv.filename() or None,
+                                resistors=thermal_resistors(layout))
     except ValueError as e:
         pya.MessageBox.warning("EM Export", str(e), pya.MessageBox.Ok)
         return
@@ -1932,6 +1976,7 @@ def install_menu():
                 "the EM result with the PDK devices put back, for your circuit simulator"),
                None,
                ("em_thermal", "Thermal", [
+                   ("thermal_resistors", "Resistors as Heat Sources", toggle_thermal_resistors, THERMAL_RESISTORS_TIP),
                    ("export_thermal", "Export for Thermal...", export_thermal_region, None),
                    ("open_setupthermal", "Open Last Export in setupThermal", open_last_thermal_export, None)]),
                None,
@@ -1957,6 +2002,13 @@ def install_menu():
                 if tip:
                     action.tool_tip = tip
                 action.on_triggered = _with_refresh(handler)
+                if name == "thermal_resistors":
+                    global _resistors_action
+                    action.checkable = True
+                    _resistors_action = action
+                    if hasattr(action, "on_menu_opening"):
+                        action.on_menu_opening = sync_thermal_resistors     # another layout may be current now
+                    sync_thermal_resistors()
                 _actions.append(action)
                 menu.insert_item(path + ".end", name, action)
     add("em_menu", entries)

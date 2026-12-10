@@ -82,6 +82,20 @@ check(not panel.open_thermal_button.isEnabled(), "Open in setupThermal: disabled
 check("placeholder" in panel.boundary_step.summary.text and "layer 201" in panel.boundary_step.summary.text,
       "Boundary before an export: the outline layer will get a placeholder")
 
+# resistors as heat sources: the panel's check box and the menu's check mark, one value per layout
+check(panel.resistors_box.isChecked() and not panel.resistors_box.isHidden() and gui.thermal_resistors(ly),
+      "resistors as heat sources: on by default, the check box is seen without opening the details")
+panel.resistors_box.setChecked(False)
+check(not gui.thermal_resistors(ly) and column(panel.sources_table, 0) == ["202", "203"] and
+      "2 heat source(s)" in panel.sources_step.summary.text and
+      "resistors left out" in panel.sources_step.summary.text,
+      f"switched off in the panel: the transistors only ({ascii(panel.sources_step.summary.text)})")
+check(gui._resistors_action is None or not gui._resistors_action.checked, "the menu's check mark follows")
+gui.set_thermal_resistors(ly, True)
+panel.refresh()
+check(panel.resistors_box.isChecked() and len(column(panel.sources_table, 0)) == 5,
+      "switched on outside the panel (the menu): the check box and the table follow")
+
 ly.add_meta_info(pya.LayoutMetaInfo(META_LVSDB, LVSDB, "", True))
 panel.refresh()
 check(column(panel.sources_table, 2) == ["R1", "R2", "R3", "Q1", "Q2"], "instance names from the LVS database")

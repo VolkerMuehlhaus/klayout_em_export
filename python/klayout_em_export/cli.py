@@ -38,7 +38,7 @@ from klayout_em_export.export import marker_box                          # noqa:
 from klayout_em_export.locate import (drawn_metals, edge_at, gap_at, metals_at, next_port_layer,  # noqa: E402
                                       via_layers)
 from klayout_em_export.pipeline import (EM_REGION, META_GROUND, META_STACKUP, NoUndo, export_checks,  # noqa: E402
-                                        export_em, layout_devices, region_ports)
+                                        export_em, layout_devices, metals_not_in_stackup, region_ports)
 _layout_devices = layout_devices
 from klayout_em_export.ports import PROP_KEY, PortSettings, port_problems, is_complete            # noqa: E402
 from klayout_em_export.stackup import Stackup                            # noqa: E402
@@ -223,6 +223,7 @@ def cmd_status(request, layout, cell):
     return {
         "version": __version__, "cell": cell.name, "cell_bbox": _dbox(layout, cell.bbox()), "stackup": stackup.path,
         "metals": [n for n, _ in drawn_metals(stackup)],
+        "metals_not_in_stackup": metals_not_in_stackup(layout, cell, stackup, technology),
         "technology": technology.NAME, "technology_reason": reason,
         "region": None if box is None else [box.left, box.bottom, box.right, box.top],
         "ground": {"summary": check.summary(), "marks": len(seeds)},
@@ -506,7 +507,8 @@ def cmd_export(request, layout, cell):
 def cmd_export_thermal(request, layout, cell):
     """Thermal export (thermal.py) of the region ('box', else the EM region, else the whole cell; 'whole': true
     ignores the EM region) to 'out' (.gds), with the .tsimcfg and _thermalmap.json next to it. 'lvsdb': an LVS
-    database of the layout, for the schematic instance names (lvs.py)."""
+    database of the layout, for the schematic instance names (lvs.py). 'resistors': false leaves the resistors out
+    as heat sources (default true)."""
     stackup = stackup_of(request, layout)
     technology = technology_of(request, layout)[0]
     out = request.get("out")
@@ -517,7 +519,7 @@ def cmd_export_thermal(request, layout, cell):
     box = None if request.get("whole") else _region_box(request, layout, cell)
     try:
         return export_thermal(layout, cell, stackup, out, technology, box=box, lvsdb=request.get("lvsdb"),
-                              layout_file=request["gds"])
+                              layout_file=request["gds"], resistors=bool(request.get("resistors", True)))
     except ValueError as e:
         raise RequestError(str(e))
 

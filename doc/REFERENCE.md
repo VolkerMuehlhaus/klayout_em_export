@@ -135,7 +135,9 @@ In detail:
    is stored in the layout (meta info, saved with it) and as the default for other layouts. The port dialog and the
    export dialog show it and can change it too. Until you choose one for a layout, the plug-in takes the stackup of
    your own setupThermal / setupEM file for it (a `.tsimcfg` / `.simcfg` next to it with this GDS file), else the
-   last one you chose; then the Stackup row says "last used, not chosen for this layout".
+   last one you chose; then the Stackup row says "last used, not chosen for this layout". For an IHP layout, the
+   Stackup row warns when the layout draws wiring metals (Metal1 to TopMetal2) that the stackup does not have, e.g.
+   an SG13G2 layout with a stackup of another technology: their shapes would be left out of the model.
    - **Clean Up Layout > Remove Dummy Fill** (once, if the layout has fill): removes the dummy metal fill of the
      current cell, one undo step. Process independent, told by what it is, not by datatype or cell names: a shape
      on a conductor or sheet layer of the stackup (any datatype) that floats (merged with the drawn metal of its
@@ -274,15 +276,21 @@ hidden; device replacement is not needed for it). The export writes:
   footprints) on `HEAT_RESISTOR`, as plain unheated shapes: it joins the body to its contacts. Only with a stackup
   that has `HEAT_RESISTOR`; needs gds2palace 0.13.0 or newer (an older one rejects the contacts passing through
   it). The thermal map lists its area per device (`unheated_poly_um2`);
-- each npn13G2's emitter windows (EmWind) on `EMITTER_CONTACT`: the emitter's direct connection to Metal1 (IHP's
-  LVS deck; no Cont there), in the stackup a tungsten via from the silicon to Metal1. Only with a stackup that has
-  `EMITTER_CONTACT` (gds2palace newer than 0.13.1). npn13G2L and npn13G2V connect their emitters through Cont,
-  which their layouts draw. The thermal map lists its area per device (`emitter_contact_um2`);
+- each npn13G2's emitter windows (EmWind) on `Cont`, next to the drawn contacts: the emitter's direct connection
+  to Metal1 (IHP's LVS deck; the layout has no Cont there). With a stackup that still has `EMITTER_CONTACT`
+  (gds2palace 0.13.2 and 0.13.3), on that layer instead. npn13G2L and npn13G2V connect their emitters through Cont,
+  which their layouts draw. The thermal map lists the area and the layer per device (`emitter_contact_um2`,
+  `emitter_contact_layer`);
 - Activ.mask (1/20) with Activ: IHP's npn cells draw the silicon around each emitter there. The technology module
   names the datatypes the thermal export always keeps (`THERMAL_PURPOSES`, IHP: 0 and 20), together with those of
   the setupThermal files;
 - `<name>.tsimcfg` for setupThermal (all powers 0 W until set) and `<name>_thermalmap.json`, which says which
-  device each heat source layer belongs to.
+  device each heat source layer belongs to. For each npn it also gives a footprint (`footprint`), the rectangle
+  that replaces the device's heat shapes in a coarse thermal model of a large region (gds2palace's
+  `device_heat_sources = 'coarse'`): the `TRANS` rectangle the PDK draws around the transistor, on `Activ`, or,
+  without `TRANS`, the heat area's bounding box grown to at least 5 µm. The GDS and the `.tsimcfg` are the same
+  with and without it. The export lists footprints from that fallback, footprints cut by the region and footprints
+  that overlap or touch (the tooltip of the heat sources and the `footprints` of the headless result).
 
 **Instance names from LVS.** The powers of the devices come from your circuit simulation, per schematic instance.
 Choose the LVS database (`.lvsdb`, Thermal tab: Names, or the
@@ -302,7 +310,13 @@ Boundaries (constant temperatures) are chosen in setupThermal. The region outlin
 (201); the first export puts a placeholder boundary there, a constant temperature (300 K) without a target layer.
 setupThermal lists it as "region outline: choose the target layer" and does not build the model until you choose
 the stackup layer where the temperature is fixed (e.g. the substrate backside). An export again keeps setupThermal's settings, the boundaries, and the power and instance name of
-every device still in the region. Headless: the CLI command `export_thermal` (`lvsdb` for the names).
+every device still in the region. Headless: the CLI command `export_thermal` (`lvsdb` for the names, `resistors`: false to leave the resistors out).
+
+**Resistors as heat sources** (the check box under the panel's Sources step, or **EM > Thermal > Resistors as Heat
+Sources**; on by default, remembered per layout). The Sources table and the export follow it. Switch it off for a chip
+with many resistors of little power: they then get no heat source and their polysilicon is not drawn; their metal and
+contacts stay. The model is smaller and built faster, with the same transistor temperatures. The resistors are then
+not in setupThermal's tables, also not with their temperature. Leave it on when a resistor carries real power.
 
 ## Circuit wrapper (ngspice, VACASK, Xyce, Spectre)
 
@@ -409,7 +423,7 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 
 | Command | Does |
 | --- | --- |
-| `status` | The plug-in version (`version`), the cell's bounding box (`cell_bbox`), and what the EM panel shows: stackup and metals, technology, region, ground, ports with their problems, devices, and the export checks (problems, ports left out, renumbering). |
+| `status` | The plug-in version (`version`), the cell's bounding box (`cell_bbox`), and what the EM panel shows: stackup and metals, the drawn metals the stackup lacks (`metals_not_in_stackup`), technology, region, ground, ports with their problems, devices, and the export checks (problems, ports left out, renumbering). |
 | `add_via_port` | A via port on the metal edge nearest to `x`, `y` (within `tol`, default 0.5 µm), from that metal down to the next metal at the port, as the EM Port tool does. `metal` limits the search, `to`, `z0`, `excited` override. |
 | `add_inplane_port` | An in-plane port across the narrowest gap around `x`, `y` (within `reach`, default 20 µm). |
 | `set_port`, `remove_port` | Change (`direction`, `from`, `to`, `target`, `z0`, `excited`) or remove port `port`. |

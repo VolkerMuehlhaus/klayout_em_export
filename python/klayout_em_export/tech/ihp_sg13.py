@@ -37,6 +37,10 @@ PIN_DATATYPE = 2                    # SG13G2 pin purpose, e.g. Metal1.pin = 8/2
 TEXT_LAYER = (63, 0)                # SG13G2 TEXT.drawing: the pin names
 NET_LABEL_DATATYPES = (25, 2)       # a net label is a text on a metal's text or pin purpose, e.g. TopMetal2.text = 134/25
 DEVICE_LEVEL = {"Activ"}            # diffusion, below Metal1: not traced as wiring (see connectivity.py)
+# the wiring metals (drawing, datatype 0): one drawn in the layout but not read by the stackup means a stackup for
+# another technology or layer set, e.g. the last one used, taken for a new layout (pipeline.metals_not_in_stackup)
+WIRING_METALS = (("Metal1", 8), ("Metal2", 10), ("Metal3", 30), ("Metal4", 50), ("Metal5", 67), ("TopMetal1", 126),
+                 ("TopMetal2", 134))
 # where the PDK's pcells mark the heat a device dissipates (sg13g2_pycell_lib/ihp/thermal.py): rectangles over each
 # MOS gate finger and npn emitter (HeatTrans) and over each resistor body stripe (HeatRes)
 HEAT_LAYERS = ((51, 0), (52, 0))    # HeatTrans.drawing, HeatRes.drawing
@@ -56,14 +60,24 @@ HEAT_TARGET_RESISTOR = "HEAT_RESISTOR"
 UNHEATED_TARGET = HEAT_TARGET_RESISTOR
 # an npn13G2's emitter is connected to Metal1 directly over its emitter window, without Cont (IHP's LVS deck,
 # bjt_connections.lvs: connect(emwind_drw, metal1_con); npn13G2L and npn13G2V connect their emitters through Cont,
-# which their layouts draw). The thermal export draws the emitter windows on this stackup layer (gds2palace's IHP
-# stackups newer than 0.13.1: a tungsten via from the Activ top to Metal1), so the heat has that path into the wiring
-EMITTER_CONTACT_TARGET = "EMITTER_CONTACT"
+# which their layouts draw). The thermal export draws the emitter windows as contacts, so the heat has that path
+# into the wiring: on the first of these stackup layers that the stackup has. EMITTER_CONTACT is a copy of Cont that
+# gds2palace's IHP stackups 0.13.2 to 0.13.x have; newer ones have Cont only
+EMITTER_CONTACT_TARGETS = ("EMITTER_CONTACT", "Cont")
 EMITTER_CONTACT_PCELLS = {"npn13G2"}
 CONT_LAYER = (6, 0)                 # Cont.drawing
 # datatypes the thermal export always keeps: the npn cells draw the silicon around each emitter on Activ.mask
 # (1/20), not Activ; without it the heat sources sit in oxide
 THERMAL_PURPOSES = (0, 20)
+# coarse thermal models (gds2palace's device_heat_sources = 'coarse'): an npn's heat shapes are replaced by one larger
+# rectangle on Activ, its footprint, and gds2palace adds the device's own spreading resistance. The footprint is the
+# TRANS rectangle the PDK draws around every npn; without it (an older PDK, a static cell), the heat shapes' bounding
+# box grown to at least FOOTPRINT_MINIMUM in x and y. gds2palace's device data (thermal_data/ihp_sg13.json) was
+# fitted to TRANS footprints on Activ (study thermal_simulation_IHP, npn13G2_coarse_model).
+TRANS_LAYER = (26, 0)               # TRANS.drawing
+FOOTPRINT_PCELLS = {"npn13G2", "npn13G2L", "npn13G2V"}
+FOOTPRINT_TARGET = HEAT_TARGET      # Activ, not HEAT_TRANSISTOR: a footprint reaches beyond the drawn Activ
+FOOTPRINT_MINIMUM = 5.0             # µm, the fallback's smallest size (the study's fp5 footprint)
 LVS_MOS_CLASSES = {"nmos": "sg13_lv_nmos", "pmos": "sg13_lv_pmos", "nmosHV": "sg13_hv_nmos", "pmosHV": "sg13_hv_pmos",
                    "rfnmos": "sg13_lv_nmos", "rfpmos": "sg13_lv_pmos", "rfnmosHV": "sg13_hv_nmos",
                    "rfpmosHV": "sg13_hv_pmos"}      # pcell -> device class of IHP's LVS deck (lvs.py)
@@ -262,6 +276,25 @@ def emitter_contacts(layout, device):
     if device.pcell not in EMITTER_CONTACT_PCELLS:
         return pya.Region()
     return _device_shapes(layout, layout.cell(device.cell_index), EMWIND_LAYER).transformed(device.trans).merged()
+
+
+def footprint_area(layout, device, heat):
+    """(Box in the searched cell, how) of the device's footprint for a coarse thermal model, or None for a device
+    without one (FOOTPRINT_PCELLS). how: 'shape' (its TRANS rectangle) or 'bbox' (no TRANS drawn: the bounding box of
+    heat, its heat area in the searched cell, grown to at least FOOTPRINT_MINIMUM in x and y, about its centre)."""
+    if device.pcell not in FOOTPRINT_PCELLS:
+        return None
+    trans = _device_shapes(layout, layout.cell(device.cell_index), TRANS_LAYER)
+    if not trans.is_empty():
+        return trans.bbox().transformed(device.trans), "shape"
+    if heat.is_empty():
+        return None
+    box = heat.bbox()
+    minimum = int(round(FOOTPRINT_MINIMUM / layout.dbu))
+    grow_x = max(0, minimum - box.width())
+    grow_y = max(0, minimum - box.height())
+    return pya.Box(box.left - grow_x // 2, box.bottom - grow_y // 2, box.right + grow_x - grow_x // 2,
+                   box.top + grow_y - grow_y // 2), "bbox"
 
 
 def heat_targets(device):

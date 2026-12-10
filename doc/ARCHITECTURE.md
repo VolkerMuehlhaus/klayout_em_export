@@ -117,7 +117,9 @@ gds2palace stackup.
    sources, None: no heat sources), optionally `heat_targets(device)` (stackup layers for one device's heat
    source, best first; `HEAT_TARGET` when the stackup has none of them), `THERMAL_PURPOSES` (datatypes the thermal export always keeps, e.g. IHP's
    Activ.mask on 20), `heat_area` (a device's heat area and how it was found: `shapes`, `rule`,
-   `bbox`), `lvs_classes` and `lvs_element` (matching LVS devices, see `lvs.py`). Every process fact (layers,
+   `bbox`), optionally `footprint_area(layout, device, heat)` and `FOOTPRINT_TARGET` (a device's footprint for
+   coarse thermal models: a box and `shape` or `bbox`, or None for a device without one; without the function no
+   device has a footprint), `lvs_classes` and `lvs_element` (matching LVS devices, see `lvs.py`). Every process fact (layers,
    pcell names, rules) stays in the technology module; `generic.py` shows the neutral versions.
 2. `tech/<name>_circuit.py`, plain Python: `NAME`, `PDK_LABEL`, `PDK_HINT`, `PDK_BROWSE_TITLE`, `LIBRARIES`,
    `SPECTRE_NOTE`, `VACASK_HEADER`, `pcell_of`, `lib_path`, `instantiate` (the subcircuit or model per device with
@@ -252,12 +254,15 @@ resistor of its label value), 1 mH ties per net, 1 µF DC blocks when the `.sNp`
   (`unheated_poly`: GatPoly minus PolyRes minus Cont), unheated, so the body reaches its contacts through poly and
   not only through oxide. The contact footprints are cut out because the stackup's Cont starts at the Activ level
   and passes through the poly's height; gds2palace 0.13.0 accepts the contact touching the poly at its walls in a
-  thermal model. A second thermal-only layer, `EMITTER_CONTACT` (the technology's `EMITTER_CONTACT_TARGET`,
-  `emitter_contacts`), gets each npn13G2's emitter windows: IHP's LVS deck connects the emitter window directly to
-  Metal1, without Cont, so without this layer the heat reaches the emitter's Metal1 only through 0.64 µm of oxide.
-  The npn13G2 (Nx = 8) then came out 8 % above the PDK's rth; with it, a tungsten via as Cont, within 1 % (check of
-  2026-12-01; the real material is not public, polysilicon would give +7 %). Like the heat targets it is on a GDS
-  number no layout uses, so EM models are unchanged. A stackup
+  thermal model. Each npn13G2's emitter windows are drawn on `Cont`, next to the layout's own contacts (the
+  technology's `EMITTER_CONTACT_TARGETS`, `emitter_contacts`): IHP's LVS deck connects the emitter window directly
+  to Metal1, without Cont, so without them the heat reaches the emitter's Metal1 only through 0.64 µm of oxide.
+  The npn13G2 (Nx = 8) then came out 8 % above the PDK's rth; with them, as tungsten like Cont, within 1 % (check of
+  2026-12-01; the real material is not public, polysilicon would give +7 %). Only the thermal export draws them,
+  so EM models are unchanged. The stackups of gds2palace 0.13.2 and 0.13.3 had a copy of Cont for them,
+  `EMITTER_CONTACT` (GDS 322): `EMITTER_CONTACT_TARGETS` names it first, so with such a stackup they still go
+  there. The thermal map names the layer per device (`emitter_contact_layer`); gds2palace warns when a model's
+  stackup doesn't have it. A stackup
   without them: `HEAT_TARGET` (IHP: `Activ`, a slab on top of EPI) for every device, as before. The export stops
   if the stackup lacks `HEAT_TARGET` or it has no thickness.
 - **Marker layers from 201 upward**, skipping every layer the stackup uses (also derived and boundary layers),
@@ -290,6 +295,26 @@ bounding box, heat area (µm²), polygon count, `heat_area_from` (`shapes`, `rul
 `bbox`), `cut_by_region`, `instance` (the schematic name, for the
 powers from a circuit simulation) and `lvs_name` (as in the LVS database), plus the `lvsdb` path. Powers live in
 the `.tsimcfg` only; gds2palace's `util_thermal_map` and setupThermal's **Load powers...** set them by name.
+For devices with a footprint (coarse thermal models, below) also `footprint`: `rect_um`, `target_layer`, `from`
+(`shape` or `bbox`), and `cut_by_region: true` only when the region cut it. `MAP_FORMAT` stays 1: the key is
+optional, and readers ignore keys they don't know. gds2palace's
+`more_examples/thermal_simulation_using_Elmer/thermal_model_files.md` describes the map for its readers, and
+`tests/data/thermalmap_footprints.json` is the same file in both repositories (gds2palace's
+`tests/test_sibling_copies.py`).
+
+- **Footprints for coarse thermal models, in the map only.** A thermal model of a whole chip can't resolve each
+  transistor's heat bars at a 2 µm mesh. gds2palace's coarse mode (`device_heat_sources = 'coarse'`) replaces an
+  npn's heat shapes by its footprint, a larger rectangle on `Activ`, and adds the device's own spreading
+  resistance from its device data. The footprint is the `TRANS` rectangle the PDK draws around every npn
+  (`tech/ihp_sg13.footprint_area`): that is what gds2palace's device data was fitted to (study
+  `thermal_simulation_IHP`, `npn13G2_coarse_model`). Without `TRANS` (an older PDK, a static cell), the heat area's
+  bounding box grown to at least 5 µm (`FOOTPRINT_MINIMUM`, the study's fallback). Resistors and MOSFETs have no
+  coarse model and get none. The footprint goes into the map, not into the GDS: the GDS holds what is physically
+  there and what a person places, the map what follows from a rule, and gds2palace builds the shape. So one export
+  serves detailed and coarse models, the GDS and the `.tsimcfg` don't change, and no new marker layers appear.
+  The export lists (`footprint_summary`, in the result and in the tooltips) the footprints from the fallback, those
+  cut by the region and those that overlap or touch: gds2palace keeps the first ones detailed and refuses the
+  last, since neither case was validated.
 
 ## 7. Design decisions
 
