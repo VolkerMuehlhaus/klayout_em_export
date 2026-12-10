@@ -128,24 +128,23 @@ else:
     check(drawn.is_empty(), "no heat target layers in the stackup: no unheated poly")
 
 # an npn13G2's emitter is connected to Metal1 directly over its emitter windows (IHP's LVS deck, no Cont): they are
-# drawn on EMITTER_CONTACT, a via from the silicon to Metal1; other devices get none
-emitter_layer = st.layer("EMITTER_CONTACT")
-emitters = out.get((emitter_layer.layer, 0), pya.Region()) if emitter_layer is not None else pya.Region()
+# drawn on Cont, next to the layout's own contacts; other devices get none
 npn_rows = [r for r in rows if r["pcell"] == "npn13G2"]
-if emitter_layer is not None:
-    check(npn_rows and all(r["emitter_contact_um2"] > 0 for r in npn_rows)
-          and all(r["emitter_contact_um2"] == 0 for r in rows if r not in npn_rows),
-          f"emitter contacts for the {len(npn_rows)} npn13G2 only: {[r['emitter_contact_um2'] for r in rows]}")
-    check(abs(emitters.area() * dbu ** 2 - sum(r["emitter_contact_um2"] for r in npn_rows)) < 1e-6
-          and emitters.count() == 8 * len(npn_rows),
-          f"EMITTER_CONTACT holds the emitter windows, 8 per npn13G2 (Nx = 8): {emitters.count()}")
-    npn_heat = pya.Region()
-    for r in npn_rows:
-        npn_heat += out[(r["layer"], 0)]
-    check((emitters - npn_heat).is_empty() and (emitters - out[(8, 0)]).is_empty(),
-          "each emitter window lies in its heat source and under Metal1")
-else:
-    check(emitters.is_empty(), "no EMITTER_CONTACT in the stackup: no emitter contacts")
+drawn_cont = pya.Region(cell.begin_shapes_rec(ly.layer(*technology.CONT_LAYER))).merged()
+emitters = out[(cont, 0)] - drawn_cont
+check(st.layer("EMITTER_CONTACT") is None, "the stackup has no separate emitter contact layer")
+check(npn_rows and all(r["emitter_contact_um2"] > 0 and r["emitter_contact_layer"] == "Cont" for r in npn_rows)
+      and all(r["emitter_contact_um2"] == 0 and r["emitter_contact_layer"] is None for r in rows if r not in npn_rows),
+      f"emitter contacts for the {len(npn_rows)} npn13G2 only, on Cont: {[r['emitter_contact_um2'] for r in rows]}")
+check(abs(emitters.area() * dbu ** 2 - sum(r["emitter_contact_um2"] for r in npn_rows)) < 1e-6
+      and emitters.count() == 8 * len(npn_rows),
+      f"Cont holds the emitter windows next to the drawn contacts, 8 per npn13G2 (Nx = 8): {emitters.count()}")
+check(((drawn_cont & out[(201, 0)]) - out[(cont, 0)]).is_empty(), "the drawn contacts are all still there")
+npn_heat = pya.Region()
+for r in npn_rows:
+    npn_heat += out[(r["layer"], 0)]
+check((emitters - npn_heat).is_empty() and (emitters - out[(8, 0)]).is_empty(),
+      "each emitter window lies in its heat source and under Metal1")
 
 cfg = json.load(open(result["tsimcfg"]))
 sources = [t for t in cfg["thermal"] if t["type"] == "source"]
@@ -234,17 +233,22 @@ old_out, _ = shapes(old_gds)
 check(all(r["unheated_poly_um2"] == 0 and r["target_layer"] == "Activ" for r in old_rows)
       and not any(key[0] == st.layer("HEAT_RESISTOR").layer for key in old_out),
       "an older stackup without heat target layers: no unheated poly drawn (resistors heat Activ)")
-# a stackup without EMITTER_CONTACT (gds2palace 0.13.1 and older): no emitter contacts drawn
-no_em_xml = os.path.join(OUT, "stackup_without_emitter_contact.xml")
+# a stackup with EMITTER_CONTACT (gds2palace 0.13.2 and 0.13.3, a copy of Cont on GDS 322): the emitter windows go
+# there, as before, and Cont holds the drawn contacts only
+em_xml = os.path.join(OUT, "stackup_with_emitter_contact.xml")
 with open(STACKUP, encoding="utf-8") as f:
-    lines = [line for line in f if '<Layer Name="EMITTER_CONTACT"' not in line]
-with open(no_em_xml, "w", encoding="utf-8") as f:
-    f.writelines(lines)
-no_em_gds = os.path.join(OUT, "no_emitter_contact_thermal.gds")
-no_em_rows = json.load(open(export_thermal(ly, cell, Stackup(no_em_xml), no_em_gds, technology)["thermalmap"]))["sources"]
-no_em_out, _ = shapes(no_em_gds)
-check(all(r["emitter_contact_um2"] == 0 for r in no_em_rows) and not any(key[0] == 322 for key in no_em_out),
-      "a stackup without EMITTER_CONTACT: no emitter contacts drawn")
+    text = f.read()
+check(text.count('<Layer Name="HEAT_TRANSISTOR"') == 1, "the stackup has HEAT_TRANSISTOR once (to add a row before it)")
+with open(em_xml, "w", encoding="utf-8") as f:
+    f.write(text.replace('<Layer Name="HEAT_TRANSISTOR"',
+                         '<Layer Name="EMITTER_CONTACT" Type="via" Reference="Activ" ReferenceEdge="Top" '
+                         'Material="Cont" Layer="322" Zmin="0.0000" Zmax="0.6400" />\n      <Layer Name="HEAT_TRANSISTOR"'))
+em_gds = os.path.join(OUT, "emitter_contact_thermal.gds")
+em_rows = json.load(open(export_thermal(ly, cell, Stackup(em_xml), em_gds, technology)["thermalmap"]))["sources"]
+em_out, _ = shapes(em_gds)
+check(all(r["emitter_contact_layer"] == "EMITTER_CONTACT" for r in em_rows if r["pcell"] == "npn13G2")
+      and (em_out[(322, 0)] ^ emitters).is_empty() and (em_out[(cont, 0)] ^ (out[(cont, 0)] - emitters)).is_empty(),
+      "a stackup with EMITTER_CONTACT: the emitter windows on that layer, Cont as drawn")
 
 no_activ_xml = os.path.join(OUT, "stackup_without_activ.xml")
 with open(STACKUP, encoding="utf-8") as f:

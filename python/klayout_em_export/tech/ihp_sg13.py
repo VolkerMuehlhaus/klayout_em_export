@@ -60,9 +60,10 @@ HEAT_TARGET_RESISTOR = "HEAT_RESISTOR"
 UNHEATED_TARGET = HEAT_TARGET_RESISTOR
 # an npn13G2's emitter is connected to Metal1 directly over its emitter window, without Cont (IHP's LVS deck,
 # bjt_connections.lvs: connect(emwind_drw, metal1_con); npn13G2L and npn13G2V connect their emitters through Cont,
-# which their layouts draw). The thermal export draws the emitter windows on this stackup layer (gds2palace's IHP
-# stackups newer than 0.13.1: a tungsten via from the Activ top to Metal1), so the heat has that path into the wiring
-EMITTER_CONTACT_TARGET = "EMITTER_CONTACT"
+# which their layouts draw). The thermal export draws the emitter windows as contacts, so the heat has that path
+# into the wiring: on the first of these stackup layers that the stackup has. EMITTER_CONTACT is a copy of Cont that
+# gds2palace's IHP stackups 0.13.2 to 0.13.x have; newer ones have Cont only
+EMITTER_CONTACT_TARGETS = ("EMITTER_CONTACT", "Cont")
 EMITTER_CONTACT_PCELLS = {"npn13G2"}
 CONT_LAYER = (6, 0)                 # Cont.drawing
 # datatypes the thermal export always keeps: the npn cells draw the silicon around each emitter on Activ.mask

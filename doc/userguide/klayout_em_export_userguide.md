@@ -983,7 +983,7 @@ Each heat source:
 
 **Resistors:** Resistor temperatures are not validated yet. The heat source is the resistor's polysilicon body, on the oxide that insulates it from the substrate. The polysilicon heads under the contacts are not heated, but they carry heat from the body into the contacts and Metal1: the export draws them on **HEAT_RESISTOR** as plain shapes, without the contacts' footprints (gds2palace 0.13.0 and newer; an older gds2palace stops with "Cont touches another conductor layer"). For a 0.5 × 0.5 µm rhigh the heads lower the thermal resistance by about 40 %, for 4 × 4 µm by about 8 %. Most of the temperature rise is across the oxide below the body, whose thermal conductivity is the least certain input. A narrow resistor needs a fine mesh at its heat source, about 0.06 µm; 0.125 µm is enough from about 2 µm width.
 
-**npn transistors:** In an npn13G2 the emitter is connected to Metal1 directly over its emitter window, without a contact. The export draws the emitter windows on **EMITTER_CONTACT**, so the heat also flows up through that connection into the wiring. This needs a stackup with that layer (gds2palace newer than 0.13.1); with an older one the npn13G2 comes out about 8 % too warm.
+**npn transistors:** In an npn13G2 the emitter is connected to Metal1 directly over its emitter window, without a contact. The export draws the emitter windows as contacts, on **Cont**, so the heat also flows up through that connection into the wiring. Without them an npn13G2 comes out about 8 % too warm.
 
 The metal, contacts and vias of the devices stay in the model, since they carry heat away. So does the silicon
 around each npn emitter, which the PDK draws on Activ.mask (1/20), not on Activ: the export keeps datatype 20

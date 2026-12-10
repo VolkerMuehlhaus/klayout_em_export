@@ -13,6 +13,15 @@
 
 ## Next version
 
+### Changed
+
+**npn emitter windows on Cont.**  
+The thermal export now draws an npn13G2's emitter windows on `Cont`, next to the layout's own contacts. Before, they
+went to a separate stackup layer, `EMITTER_CONTACT`, which was a copy of `Cont`; newer gds2palace stackups no longer
+have it. The thermal model is the same, and the emitter windows are now drawn with every SG13G2 stackup. With a
+stackup that still has `EMITTER_CONTACT` they go there, as before. Update the plug-in before you use a stackup
+without that layer: version 0.6.1 leaves the emitter windows out then.
+
 ### New
 
 **Thermal export without the resistors.**  

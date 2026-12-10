@@ -16,8 +16,9 @@ UNHEATED_TARGET): it carries heat from the body into the contacts. Only with a s
 older one, whose resistors heat Activ, it is left out.
 
 An npn13G2's emitter is connected to Metal1 directly over its emitter windows, without Cont: they are drawn on the
-stackup's emitter contact layer (the technology's emitter_contacts and EMITTER_CONTACT_TARGET), a via from the
-silicon to Metal1, so the heat has that path up into the wiring. Only with a stackup that has that layer.
+stackup's contact layer, next to the layout's own contacts (the technology's emitter_contacts and
+EMITTER_CONTACT_TARGETS: the first of these layers that the stackup has), so the heat has that path up into the
+wiring.
 
 For a coarse thermal model (gds2palace's device_heat_sources = 'coarse'), the map also gives each device that has one
 its footprint (the technology's footprint_area and FOOTPRINT_TARGET): the rectangle that replaces its heat shapes in
@@ -56,9 +57,9 @@ MAP_NOTE = ("layer = marker layer of the heat source in the exported GDS and the
             "outline_layer: the region outline, for boundaries chosen in setupThermal. "
             "unheated_poly_um2 = a resistor's polysilicon outside its heated body (the heads, without the contacts), "
             "drawn unheated on its target layer; 0 when not drawn (other devices, or a stackup without that layer). "
-            "emitter_contact_um2 = an npn's emitter windows, drawn on the stackup's emitter contact layer (the "
-            "emitter's direct connection to Metal1); 0 when not drawn (other devices, or a stackup without that "
-            "layer). footprint (only devices with one) = the rectangle that replaces the heat shapes in a coarse "
+            "emitter_contact_um2 = an npn's emitter windows, drawn on the stackup's contact layer (the "
+            "emitter's direct connection to Metal1), emitter_contact_layer = that layer; 0 and null when not drawn "
+            "(other devices, or a stackup without a contact layer). footprint (only devices with one) = the rectangle that replaces the heat shapes in a coarse "
             "thermal model: rect_um in the exported GDS's coordinates, target_layer, from: shape (a shape the PDK "
             "draws, for IHP TRANS) or bbox (the heat shapes' bounding box grown to a minimum size); cut_by_region "
             "only when the region cut it (no coarse model for that device).")
@@ -408,8 +409,9 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
             unheated += source.unheated
     if unheated_layer is not None and not unheated.is_empty():
         extra[(unheated_layer.layer, 0 if unheated_layer.datatype is None else unheated_layer.datatype)] = unheated.merged()
-    emitter_name = getattr(technology, "EMITTER_CONTACT_TARGET", None)
-    emitter_layer = stackup.layer(emitter_name) if emitter_name else None
+    # added to the layout's own shapes on that layer (export_flat inserts extra after them)
+    emitter_layer = next((layer for layer in map(stackup.layer, getattr(technology, "EMITTER_CONTACT_TARGETS", ()))
+                          if layer is not None), None)
     emitter = pya.Region()
     if emitter_layer is not None:
         for source in sources:
@@ -435,6 +437,7 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
              "target_layer": s.target,
              "unheated_poly_um2": round(s.unheated.area() * um2, 6) if s.target == unheated_name else 0.0,
              "emitter_contact_um2": round(s.emitter.area() * um2, 6) if emitter_layer is not None else 0.0,
+             "emitter_contact_layer": emitter_layer.name if emitter_layer is not None and not s.emitter.is_empty() else None,
              "from_pdk": s.from_pdk,
              "cut_by_region": s.cut, "instance": instances.get(s.device.id, (None, None))[0],
              "lvs_name": instances.get(s.device.id, (None, None))[1]}

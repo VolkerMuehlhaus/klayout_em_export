@@ -276,10 +276,11 @@ hidden; device replacement is not needed for it). The export writes:
   footprints) on `HEAT_RESISTOR`, as plain unheated shapes: it joins the body to its contacts. Only with a stackup
   that has `HEAT_RESISTOR`; needs gds2palace 0.13.0 or newer (an older one rejects the contacts passing through
   it). The thermal map lists its area per device (`unheated_poly_um2`);
-- each npn13G2's emitter windows (EmWind) on `EMITTER_CONTACT`: the emitter's direct connection to Metal1 (IHP's
-  LVS deck; no Cont there), in the stackup a tungsten via from the silicon to Metal1. Only with a stackup that has
-  `EMITTER_CONTACT` (gds2palace newer than 0.13.1). npn13G2L and npn13G2V connect their emitters through Cont,
-  which their layouts draw. The thermal map lists its area per device (`emitter_contact_um2`);
+- each npn13G2's emitter windows (EmWind) on `Cont`, next to the drawn contacts: the emitter's direct connection
+  to Metal1 (IHP's LVS deck; the layout has no Cont there). With a stackup that still has `EMITTER_CONTACT`
+  (gds2palace 0.13.2 and 0.13.3), on that layer instead. npn13G2L and npn13G2V connect their emitters through Cont,
+  which their layouts draw. The thermal map lists the area and the layer per device (`emitter_contact_um2`,
+  `emitter_contact_layer`);
 - Activ.mask (1/20) with Activ: IHP's npn cells draw the silicon around each emitter there. The technology module
   names the datatypes the thermal export always keeps (`THERMAL_PURPOSES`, IHP: 0 and 20), together with those of
   the setupThermal files;

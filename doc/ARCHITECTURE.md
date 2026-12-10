@@ -254,12 +254,15 @@ resistor of its label value), 1 mH ties per net, 1 µF DC blocks when the `.sNp`
   (`unheated_poly`: GatPoly minus PolyRes minus Cont), unheated, so the body reaches its contacts through poly and
   not only through oxide. The contact footprints are cut out because the stackup's Cont starts at the Activ level
   and passes through the poly's height; gds2palace 0.13.0 accepts the contact touching the poly at its walls in a
-  thermal model. A second thermal-only layer, `EMITTER_CONTACT` (the technology's `EMITTER_CONTACT_TARGET`,
-  `emitter_contacts`), gets each npn13G2's emitter windows: IHP's LVS deck connects the emitter window directly to
-  Metal1, without Cont, so without this layer the heat reaches the emitter's Metal1 only through 0.64 µm of oxide.
-  The npn13G2 (Nx = 8) then came out 8 % above the PDK's rth; with it, a tungsten via as Cont, within 1 % (check of
-  2026-12-01; the real material is not public, polysilicon would give +7 %). Like the heat targets it is on a GDS
-  number no layout uses, so EM models are unchanged. A stackup
+  thermal model. Each npn13G2's emitter windows are drawn on `Cont`, next to the layout's own contacts (the
+  technology's `EMITTER_CONTACT_TARGETS`, `emitter_contacts`): IHP's LVS deck connects the emitter window directly
+  to Metal1, without Cont, so without them the heat reaches the emitter's Metal1 only through 0.64 µm of oxide.
+  The npn13G2 (Nx = 8) then came out 8 % above the PDK's rth; with them, as tungsten like Cont, within 1 % (check of
+  2026-12-01; the real material is not public, polysilicon would give +7 %). Only the thermal export draws them,
+  so EM models are unchanged. The stackups of gds2palace 0.13.2 and 0.13.3 had a copy of Cont for them,
+  `EMITTER_CONTACT` (GDS 322): `EMITTER_CONTACT_TARGETS` names it first, so with such a stackup they still go
+  there. The thermal map names the layer per device (`emitter_contact_layer`); gds2palace warns when a model's
+  stackup doesn't have it. A stackup
   without them: `HEAT_TARGET` (IHP: `Activ`, a slab on top of EPI) for every device, as before. The export stops
   if the stackup lacks `HEAT_TARGET` or it has no thickness.
 - **Marker layers from 201 upward**, skipping every layer the stackup uses (also derived and boundary layers),
