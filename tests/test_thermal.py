@@ -444,4 +444,36 @@ for pcell, params in (("nmos", {"ng": 2}), ("pmosHV", {"ng": 3}), ("rfnmos", {})
     else:
         check(how == "rule" and (area ^ pdk_heat).is_empty() and not area.is_empty(),
               f"{pcell}: the rule gives the PDK's HeatTrans ({pdk_heat.count()} fingers)")
+
+# resistors left out on request (a chip with many resistors of little power): no heat source for them and no
+# polysilicon on HEAT_RESISTOR; the other devices as before
+ly2 = pya.Layout()
+ly2.technology_name = "sg13g2"
+from testpaths import layout_file as data_file      # layout_file is a path by now
+ly2.read(data_file("1_St_Core_v1_forEM.gds"))
+cell2 = next(c for c in ly2.top_cells() if c.name.startswith("Cascode"))
+nores_gds = os.path.join(OUT, "cascode_thermal_nores.gds")
+for suffix in (".tsimcfg", "_thermalmap.json"):
+    if os.path.exists(nores_gds[:-4] + suffix):
+        os.remove(nores_gds[:-4] + suffix)
+full = json.load(open(export_thermal(ly2, cell2, st, os.path.join(OUT, "cascode_thermal_full.gds"), technology)["thermalmap"]))
+nores = export_thermal(ly2, cell2, st, nores_gds, technology, resistors=False)
+nores_map = json.load(open(nores["thermalmap"]))
+full_other = [r for r in full["sources"] if r["pcell"] not in technology.RESISTOR_PCELLS]
+check(len(full_other) < len(full["sources"]), "the cascode has resistors")
+check("resistors" not in full and nores_map["resistors"] is False and nores["resistors"] is False,
+      "the map says so (no entry in a map with the resistors), and the result")
+check([(r["device"], r["area_um2"], r["target_layer"]) for r in nores_map["sources"]] ==
+      [(r["device"], r["area_um2"], r["target_layer"]) for r in full_other] and nores["sources"] == len(full_other),
+      f"resistors=False: the {len(full_other)} other devices only, unchanged")
+check([r["layer"] for r in nores_map["sources"]] == list(range(202, 202 + len(full_other))),
+      "their marker layers follow each other from 202")
+nores_out, nores_dbu = shapes(nores_gds)
+if has_targets:
+    hr = st.layer("HEAT_RESISTOR")
+    check((hr.layer, hr.datatype or 0) not in nores_out, "no resistor polysilicon on HEAT_RESISTOR")
+tsim = json.load(open(nores["tsimcfg"]))
+check(sum(t["type"] == "source" for t in tsim["thermal"]) == len(full_other), "and no rows for them in the .tsimcfg")
+check(len(heat_sources(ly2, cell2, st, technology, resistors=False)) == len(full_other) and
+      len(heat_sources(ly2, cell2, st, technology)) == len(full["sources"]), "heat_sources() follows the option")
 print("all passed" if not failed else f"FAILED: {'; '.join(failed)}")

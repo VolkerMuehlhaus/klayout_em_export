@@ -309,7 +309,13 @@ Boundaries (constant temperatures) are chosen in setupThermal. The region outlin
 (201); the first export puts a placeholder boundary there, a constant temperature (300 K) without a target layer.
 setupThermal lists it as "region outline: choose the target layer" and does not build the model until you choose
 the stackup layer where the temperature is fixed (e.g. the substrate backside). An export again keeps setupThermal's settings, the boundaries, and the power and instance name of
-every device still in the region. Headless: the CLI command `export_thermal` (`lvsdb` for the names).
+every device still in the region. Headless: the CLI command `export_thermal` (`lvsdb` for the names, `resistors`: false to leave the resistors out).
+
+**Resistors as heat sources** (the check box under the panel's Sources step, or **EM > Thermal > Resistors as Heat
+Sources**; on by default, remembered per layout). The Sources table and the export follow it. Switch it off for a chip
+with many resistors of little power: they then get no heat source and their polysilicon is not drawn; their metal and
+contacts stay. The model is smaller and built faster, with the same transistor temperatures. The resistors are then
+not in setupThermal's tables, also not with their temperature. Leave it on when a resistor carries real power.
 
 ## Circuit wrapper (ngspice, VACASK, Xyce, Spectre)
 

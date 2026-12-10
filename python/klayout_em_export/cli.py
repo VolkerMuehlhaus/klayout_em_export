@@ -507,7 +507,8 @@ def cmd_export(request, layout, cell):
 def cmd_export_thermal(request, layout, cell):
     """Thermal export (thermal.py) of the region ('box', else the EM region, else the whole cell; 'whole': true
     ignores the EM region) to 'out' (.gds), with the .tsimcfg and _thermalmap.json next to it. 'lvsdb': an LVS
-    database of the layout, for the schematic instance names (lvs.py)."""
+    database of the layout, for the schematic instance names (lvs.py). 'resistors': false leaves the resistors out
+    as heat sources (default true)."""
     stackup = stackup_of(request, layout)
     technology = technology_of(request, layout)[0]
     out = request.get("out")
@@ -518,7 +519,7 @@ def cmd_export_thermal(request, layout, cell):
     box = None if request.get("whole") else _region_box(request, layout, cell)
     try:
         return export_thermal(layout, cell, stackup, out, technology, box=box, lvsdb=request.get("lvsdb"),
-                              layout_file=request["gds"])
+                              layout_file=request["gds"], resistors=bool(request.get("resistors", True)))
     except ValueError as e:
         raise RequestError(str(e))
 

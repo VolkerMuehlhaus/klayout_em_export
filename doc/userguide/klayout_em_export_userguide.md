@@ -994,7 +994,18 @@ rise would come out about twice too high.
 levels (`*`), hide all layers, and switch on HeatTrans and HeatRes (or EmWind, for an npn without HeatTrans). In the
 exported layout they are on the marker layers.
 
-### Instance names from LVS
+### Without the resistors
+
+A chip can have many resistors that dissipate almost nothing. Each of them still makes the model larger and slower
+to build. Switch off **resistors as heat sources** under the **Sources** step (or **EM > Thermal > Resistors as Heat
+Sources**): the resistors then get no heat source and their polysilicon is not drawn. Their metal and contacts
+stay, and the transistor temperatures stay the same. The Sources table shows what the export will contain.
+
+The resistors are then not in setupThermal's tables. Leave the switch on when a resistor carries real power. Check
+this in your circuit simulation: a bias or load resistor can dissipate as much as a transistor.
+
+The setting is remembered per layout.
+
 
 The powers come from your circuit simulation, per schematic instance: `Q1`, or `Xcore.Q1` for a device in a
 subcircuit. To find each device's instance, the plug-in reads the database of a KLayout LVS run of this layout
@@ -1014,6 +1025,7 @@ Press **Export for Thermal...**:
 ![The thermal export dialog](images/15_export_thermal.png)
 
 - **Heat sources**: how many, and which of them have no heat area of their own.
+- **Heat sources** also says when the resistors are left out.
 - **Boundaries**: your own boundaries in the layout, if any.
 - **Left out**: layers with shapes in the region that are not in the stackup.
 - **Instance names**: the LVS database.

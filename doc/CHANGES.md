@@ -15,6 +15,12 @@
 
 ### New
 
+**Thermal export without the resistors.**  
+A chip can have many resistors that dissipate almost nothing. Each of them still makes the thermal model larger and
+slower to build. With **Resistors as heat sources** switched off (Thermal tab of the panel, or the EM > Thermal
+menu), they are left out; the
+transistor temperatures stay the same. [Thermal export](REFERENCE.md)
+
 **Warning for a stackup that lacks your metals.**  
 A new layout gets the stackup you used last. When that stackup is for another technology and lacks metals your
 layout draws, the Stackup row now names them; before, only the ports on those metals showed problems, and the

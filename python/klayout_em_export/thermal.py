@@ -6,6 +6,10 @@ layer of its own, in the z range of the stackup layer the technology gives for i
 spreads a source's power over all its polygons by volume, so a device's fingers share it by area. Devices that
 dissipate no power (the technology's is_heat_source, for IHP the MOS capacitors and the varactor) get none.
 
+Resistors can be left out as heat sources (resistors=False; the technology's is_resistor): for a chip with many
+resistors of little power, where each one costs model size and time but changes no temperature. They then get no
+heat source, and their polysilicon (heated body and heads) is not drawn; their metal and contacts stay as drawn.
+
 A resistor's polysilicon outside its heated body (the heads under the contacts, without the contacts' footprints) is
 drawn on the stackup's heat target layer for resistors as plain, unheated geometry (the technology's unheated_poly and
 UNHEATED_TARGET): it carries heat from the body into the contacts. Only with a stackup that has that layer; with an
@@ -42,6 +46,7 @@ from .simcfg import merged_purposes, own_setup_files
 
 FIRST_LAYER = 201           # marker layers: the region outline, then one per heat source, skipping stackup layers
 MAP_FORMAT = 1
+MAP_NOTE_NO_RESISTORS = "resistors = false: the export left the resistors out (no heat source, polysilicon not drawn). "
 MAP_NOTE = ("layer = marker layer of the heat source in the exported GDS and the .tsimcfg; device = the layout "
             "device (pcell name@x,y in dbu of its cell); instance = its name in the schematic (from LVS), if known, "
             "lvs_name = the same as in the LVS database (no element letters, upper case). "
@@ -196,9 +201,10 @@ class HeatSource:
         return self.how != "bbox"
 
 
-def heat_sources(layout, cell, stackup, technology, box=None):
+def heat_sources(layout, cell, stackup, technology, box=None, resistors=True):
     """The heat sources of the devices in cell whose heat area touches box (DBox in µm, None: whole cell). Raises
-    ValueError if there are any and the stackup has no layer for them (heat_target); without devices, none needed."""
+    ValueError if there are any and the stackup has no layer for them (heat_target); without devices, none needed.
+    resistors=False: without the resistors (the technology's is_resistor), see the module doc."""
     devices = layout_devices(layout, cell, stackup, technology)[0]
     clip = _clip(layout, box)
     sources = []
@@ -209,9 +215,12 @@ def heat_sources(layout, cell, stackup, technology, box=None):
     if footprint_target is not None and stackup.layer(footprint_target) is None:
         footprint_of = None     # a stackup without the footprint's layer: no coarse model possible
     is_heat_source = getattr(technology, "is_heat_source", lambda device: True)
+    is_resistor = getattr(technology, "is_resistor", lambda name: False)
     for device in sorted(devices, key=lambda d: (d.bbox.left, d.bbox.bottom, d.pcell)):
         if not is_heat_source(device):
             continue            # e.g. a MOS capacitor: no power
+        if not resistors and is_resistor(device.pcell):
+            continue            # left out on request
         area, how = technology.heat_area(layout, device)
         unheated = unheated_of(layout, device) if unheated_of else pya.Region()
         emitter = emitter_of(layout, device) if emitter_of else pya.Region()
@@ -350,11 +359,13 @@ def write_tsimcfg(path, gds_file, stackup_file, cellname, sources, previous_cfg=
         json.dump(data, f, indent=4)
 
 
-def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=None, layout_file=None):
+def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=None, layout_file=None,
+                   resistors=True):
     """Export the region (box, a DBox in µm, else the whole cell) to gds_path, with <name>.tsimcfg and
     <name>_thermalmap.json next to it. lvsdb: an LVS database of the layout, for the schematic instance names (lvs.py);
     without it, the names of an earlier export are kept. layout_file: the layout's file, for its own setupThermal file
-    (user_markers). The user's own thermal markers stay on their layers, with their rows. Returns a dict: gds, tsimcfg,
+    (user_markers). resistors=False: no heat sources for resistors (see the module doc). The user's own thermal
+    markers stay on their layers, with their rows. Returns a dict: gds, tsimcfg,
     thermalmap, cellname, sources (count), bounding_box (device ids with their bounding box as heat area), from_rule
     (device ids without PDK heat shapes, whose heat area comes from the PDK's rule), cut (device ids partly outside
     the region), footprints (footprint_summary), kept_settings, lvs (None without lvsdb, else named (count), unnamed, conflicts, outside, notes),
@@ -362,7 +373,7 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
     setupThermal file the rows came from, or None), left_out ([(layer, datatype)] not in the stackup), report.
     Raises ValueError if the region has devices and the stackup no usable layer for their heat sources, or lvsdb is
     unusable."""
-    sources = heat_sources(layout, cell, stackup, technology, box)
+    sources = heat_sources(layout, cell, stackup, technology, box, resistors)
     try:
         target = heat_target(stackup, technology)
     except ValueError:
@@ -432,14 +443,17 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
     for row, s in zip(rows, sources):
         if s.footprint is not None:
             row["footprint"] = _footprint_row(s, footprint_target, layout.dbu)
-    thermal_map = {"note": MAP_NOTE, "format": MAP_FORMAT, "technology": technology.NAME,
+    # the "resistors" entry only when they are left out: a map with them is as before
+    thermal_map = {"note": MAP_NOTE if resistors else MAP_NOTE_NO_RESISTORS + MAP_NOTE, "format": MAP_FORMAT, "technology": technology.NAME,
                    "gds": os.path.basename(gds_path), "cellname": result.cellname, "target_layer": target,
                    "outline_layer": outline_layer, "lvsdb": lvsdb and os.path.abspath(lvsdb).replace("\\", "/"),
                    "user_markers": sorted(markers), "sources": rows}
+    if not resistors:
+        thermal_map["resistors"] = False
     with open(base + "_thermalmap.json", "w") as f:
         json.dump(thermal_map, f, indent=2)
     return {"gds": gds_path, "tsimcfg": base + ".tsimcfg", "thermalmap": base + "_thermalmap.json",
-            "cellname": result.cellname, "sources": len(sources),
+            "cellname": result.cellname, "sources": len(sources), "resistors": bool(resistors),
             "bounding_box": [s.device.id for s in sources if not s.from_pdk],
             "from_rule": [s.device.id for s in sources if s.how == "rule"],
             "cut": [s.device.id for s in sources if s.cut], "kept_settings": old_cfg is not None,
