@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-12-03, plug-in version 0.6.1
+Document version: 2026-12-10, plug-in version 0.6.1
 
 ## Contents
 [What the plug-in does](#what-the-plug-in-does)
@@ -1006,6 +1006,8 @@ this in your circuit simulation: a bias or load resistor can dissipate as much a
 
 The setting is remembered per layout.
 
+### Instance names from LVS
+
 
 The powers come from your circuit simulation, per schematic instance: `Q1`, or `Xcore.Q1` for a device in a
 subcircuit. To find each device's instance, the plug-in reads the database of a KLayout LVS run of this layout
@@ -1024,8 +1026,7 @@ Press **Export for Thermal...**:
 
 ![The thermal export dialog](images/15_export_thermal.png)
 
-- **Heat sources**: how many, and which of them have no heat area of their own.
-- **Heat sources** also says when the resistors are left out.
+- **Heat sources**: how many, and which of them have no heat area of their own. It also says when the resistors are left out.
 - **Boundaries**: your own boundaries in the layout, if any.
 - **Left out**: layers with shapes in the region that are not in the stackup.
 - **Instance names**: the LVS database.
