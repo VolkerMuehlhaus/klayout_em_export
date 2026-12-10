@@ -298,7 +298,7 @@ the `.tsimcfg` only; gds2palace's `util_thermal_map` and setupThermal's **Load p
 For devices with a footprint (coarse thermal models, below) also `footprint`: `rect_um`, `target_layer`, `from`
 (`shape` or `bbox`), and `cut_by_region: true` only when the region cut it. `MAP_FORMAT` stays 1: the key is
 optional, and readers ignore keys they don't know. gds2palace's
-`more_examples/thermal_simulation_using_Elmer/thermal_model_files.md` describes the map for its readers, and
+`doc/file_formats/thermal_model_files.md` describes the map for its readers, and
 `tests/data/thermalmap_footprints.json` is the same file in both repositories (gds2palace's
 `tests/test_sibling_copies.py`).
 
