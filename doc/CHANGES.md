@@ -15,6 +15,12 @@
 
 ## Next version
 
+### New
+
+**Layer names in assemblies of dies.**  
+Opening a layout made with chiplet_xml_composer also loads its layer names and colors, if its `.lyp` file is in the same
+folder. Only that tab changes: the PDK's technology and devices and your other layouts stay as they are.
+
 ### Fixes
 
 **Ground and nets in assemblies of dies.**  

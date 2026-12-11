@@ -1928,7 +1928,9 @@ def install_menu():
     if _actions:
         _start_panel()      # installed already (a second autorun, a reloaded macro): the menu stays as it is
         return
+    from . import layernames
     from .tool import GroundToolFactory, PortToolFactory, RegionToolFactory, SplitToolFactory
+    layernames.watch(pya.Application.instance().main_window())
     _actions.append(PortToolFactory())     # registers the EM Port tool in the toolbar
     _actions.append(GroundToolFactory())   # and the EM Ground tool
     _actions.append(SplitToolFactory())    # and the Split Region tool
