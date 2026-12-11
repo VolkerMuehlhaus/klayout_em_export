@@ -13,6 +13,15 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
+## Next version
+
+### Fixes
+
+**Ground and nets in assemblies of dies.**  
+With the stackup of dies on an interposer, the ground check stopped at the bumps: the ground of a die and that of the
+interposer counted as separate. With two dies of the same technology, it did not even find the vias inside the dies.
+Now the nets go through the bumps and through every die.
+
 ## 0.7.0 (10 December 2026)
 
 ### Changed

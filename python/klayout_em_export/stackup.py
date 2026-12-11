@@ -307,21 +307,56 @@ class Stackup:
             return None
         return za[1] > zb[1]
 
+    def _at_faces(self, via, layers, delta):
+        """(those of layers whose top is at the bottom of via, those whose bottom is at its top), z within delta as
+        in gds2palace. layers: {StackupLayer: its z_range}. In the stackup of an assembly, several dies can have layers at the same
+        height. Each die has its own block of 1000 GDS layer numbers: only the layers in the block of the via count,
+        if there are any at that face."""
+        z = self.z_range(via)
+        if z is None:
+            return [], []
+        found = []
+        for mine, other in ((1, 2), (2, 1)):
+            there = [l for l, lz in layers.items() if lz and lz[0] == z[0] and abs(lz[other] - z[mine]) < delta]
+            found.append([l for l in there if l.layer // 1000 == via.layer // 1000] or there)
+        return found[0], found[1]
+
+    def _traced_metals_and_vias(self):
+        """Drawn metals and the derived conductors the checks compute (is_traced_derived), not derived sheets; and
+        the vias, the same. Both as {StackupLayer: its z_range}."""
+        return ({l: self.z_range(l) for l in self.layers if l.is_metal and self.is_traced(l)},
+                {l: self.z_range(l) for l in self.layers if l.kind == "via" and self.is_traced(l)})
+
     def via_neighbors(self, delta=1e-5):
         """{via layer key: ([metals directly below], [metals directly above])} as StackupLayers, for the vias
-        drawn in the GDS (or derived ones the checks compute) that have such metals on both sides (z within delta, as gds2palace). Lists, because
-        a via can sit on more than one layer (Cont: on Activ and on the REF_FOR_TRANSISTOR sheet)."""
-        # drawn metals and the derived conductors the checks compute (is_traced_derived); not derived sheets
-        metals = [(l, self.z_range(l)) for l in self.layers if l.is_metal and self.is_traced(l)]
+        drawn in the GDS (or derived ones the checks compute) that have such metals on both sides. Lists, because
+        a via can sit on more than one layer (Cont: on Activ and on the REF_FOR_TRANSISTOR sheet). Vias that stand
+        on each other: via_stacks."""
+        metals, vias = self._traced_metals_and_vias()
         out = {}                    # keyed by the via's layer key
-        for via in (l for l in self.layers if l.kind == "via" and self.is_traced(l)):
-            z = self.z_range(via)
-            if z is None:
-                continue
-            below = [m for m, mz in metals if mz and mz[0] == z[0] and abs(mz[2] - z[1]) < delta]
-            above = [m for m, mz in metals if mz and mz[0] == z[0] and abs(mz[1] - z[2]) < delta]
+        for via in vias:
+            below, above = self._at_faces(via, metals, delta)
             if below and above:
                 out[via.key] = (below, above)
+        return out
+
+    def via_stacks(self, delta=1e-5):
+        """{(via layer keys, bottom first): ([metals directly below], [metals directly above])} for vias that stand
+        directly on each other, with no metal in between: the bumps between a die and an interposer, a copper pillar
+        with its solder cap."""
+        metals, vias = self._traced_metals_and_vias()
+        out = {}
+        for via in vias:
+            below, above = self._at_faces(via, metals, delta)
+            stack = [via]
+            while not above:
+                following = [v for v in self._at_faces(stack[-1], vias, delta)[1] if v not in stack]
+                if len(following) != 1:
+                    break
+                stack += following
+                above = self._at_faces(stack[-1], metals, delta)[1]
+            if below and above and len(stack) > 1:
+                out[tuple(v.key for v in stack)] = (below, above)
         return out
 
     def gds_layers(self):

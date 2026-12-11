@@ -15,8 +15,8 @@ summary; the arrow shows its details and buttons.
 - **Region**: what the export uses right now, following the selection: the bounding box of the selection, else
   the EM region box (layer 800/0), else the whole cell. A selection of port shapes only does not count (details:
   Mark Region from Selection, Draw Region, Split Region, Remove Region).
-- **Ground**: the ground net, traced through the vias in the EM region box (or the whole cell). It is checked on
-  every refresh (a very large region: Run Checks in the details). A layout without EM setup (no region box, no
+- **Ground**: the ground net, traced through the vias, and the bumps between a die and an interposer, in the EM
+  region box (or the whole cell). It is checked on every refresh (a very large region: Run Checks in the details). A layout without EM setup (no region box, no
   shapes on the port layers in its cell, no ground marks) whose stackup is only the last one used is not checked:
   Ground and Devices say "not checked: no EM setup in this layout yet" until the stackup is chosen, a region or port
   is drawn, or Run Checks is pressed. A closed panel (EM switched off, also at the next KLayout start) checks
