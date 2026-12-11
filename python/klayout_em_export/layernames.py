@@ -1,7 +1,7 @@
-# Layer names of an assembly's layout. chiplet_xml_composer writes <name>.lyp next to <name>.gds, because the PDK's
-# layer list does not know the layers of the dies and bumps. KLayout loads only a technology's .lyp by itself, so the
-# plug-in loads this one when the layout is opened. Only the Layers list of that tab changes: the technology, its
-# libraries and all other tabs stay as they are.
+# Layer names and stackup of an assembly's layout. chiplet_xml_composer writes <name>.lyp next to <name>.gds, because
+# the PDK's layer list does not know the layers of the dies and bumps. KLayout loads only a technology's .lyp by
+# itself, so the plug-in loads this one when the layout is opened. Only the Layers list of that tab changes: the
+# technology, its libraries and all other tabs stay as they are. The stackup is <name>.xml.
 import os
 
 import pya
@@ -21,6 +21,12 @@ def layer_file(gds):
             return path if MARK in f.read(1000) else None
     except OSError:
         return None
+
+
+def stackup_file(gds):
+    """The stackup that chiplet_xml_composer saved with the layout file (<name>.xml), or None."""
+    path = os.path.splitext(gds)[0] + ".xml" if layer_file(gds) else ""
+    return path if os.path.isfile(path) else None
 
 
 def load(view):

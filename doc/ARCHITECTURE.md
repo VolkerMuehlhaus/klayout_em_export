@@ -81,7 +81,7 @@ modules only collect input and call the core.
 | `gui.py` | Menu, dialogs (export, port settings), persistence (layout meta info and settings file), setupEM / EMStudio launch (`open_simcfg`, `launch_command`). |
 | `panel.py` | The docked EM panel: the workflow as a checklist. A tab bar switches the mode (remembered in the settings file): EM (Stackup, Region, Ground, Devices, Ports) or Thermal (Stackup, Region, Sources, Names, Boundary, with the heat source table). It refreshes after its own actions; a change by hand (Del, Undo) only changes the selection, so it keeps a fingerprint of the region boxes and port shapes (`_fingerprint`), refreshes when it changed after a selection change, and checks it before a table action (`_up_to_date`): the rows hold the crossings and port shapes of the last refresh. |
 | `tool.py` | The EM Port tool (`pya.Plugin`): hover preview, click for a via port, Shift+click for an in-plane port. The EM Ground tool, the Split Region tool and the Draw Region tool (drag a rectangle: the EM region box). |
-| `layernames.py` | An assembly's layer names: loads chiplet_xml_composer's `<name>.lyp` (told by a comment in the file) when `<name>.gds` is opened, in that tab only, never with several layouts in one tab. |
+| `layernames.py` | An assembly's layer names: loads chiplet_xml_composer's `<name>.lyp` (told by a comment in the file) when `<name>.gds` is opened, in that tab only, never with several layouts in one tab. `stackup_file`: the `<name>.xml` saved with it. |
 | `circuit.py` | Create Circuit dialog; runs `tools/spice_wrapper.py`. |
 | `tools/spice_wrapper.py` | Port map + `.sNp` -> netlist with the PDK devices, per simulator. |
 | `tools/make_icon.py` | Draws the EM Port tool icon. |

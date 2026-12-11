@@ -1,4 +1,5 @@
-# Batch test (KLayout -z -nc -rx -r): the layer names of an assembly's layout (chiplet_xml_composer's <name>.lyp) are
+# Batch test (KLayout -z -nc -rx -r): the stackup of an assembly's layout (chiplet_xml_composer's <name>.xml) is used
+# without choosing it, and its layer names (<name>.lyp) are
 # loaded when the layout is opened, in that tab only. The technology, the PDK's libraries and the other tabs stay as
 # they are, and any other .lyp is left alone. Needs the PDK.
 import os
@@ -6,7 +7,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 import pya
-from klayout_em_export import layernames
+from klayout_em_export import gui, layernames
 from pdk_env import load_pdk
 
 OUT = os.environ.get("OUT", ".")
@@ -64,6 +65,10 @@ before = technology.to_xml(), libraries()
 window = pya.Application.instance().main_window()
 
 assembly, plain = write("assembly", MARKED), write("plain")
+stackup, plain_stackup = assembly[:-4] + ".xml", plain[:-4] + ".xml"
+for path in stackup, plain_stackup:
+    if os.path.exists(path):
+        os.remove(path)
 other, damaged = write("other", LYP % ""), write("damaged", MARKED[:250])
 
 window.load_layout(plain, "sg13g2", 1)
@@ -80,6 +85,15 @@ check(tab.cellview(0).technology == "sg13g2", "the layout keeps its technology")
 check((technology.to_xml(), libraries()) == before and "SG13_dev" in libraries(), "technology and libraries unchanged")
 check(entries(pdk_tab) == pdk and len(pdk) > 300, f"the other tab keeps the PDK's {len(pdk)} layers")
 layout = tab.cellview(0).layout()
+check(gui.stackup_source(layout) != (stackup, gui.STACKUP_ASSEMBLY), "no stackup file next to the layout")
+for path in stackup, plain_stackup:
+    open(path, "w").close()
+check(gui.stackup_source(layout) == (stackup, gui.STACKUP_ASSEMBLY) == gui.stackup_source(layout, "thermal"),
+      f"the assembly's own stackup is used: {gui.stackup_source(layout)}")
+check(gui.stackup_label(layout)[:2] == (gui.OK, "assembly.xml (from chiplet_xml_composer)"), gui.stackup_label(layout)[1])
+check(gui.stackup_source(pdk_tab.cellview(0).layout())[1] != gui.STACKUP_ASSEMBLY, "any other .xml is left alone")
+gui.set_stackup(layout, plain_stackup)
+check(gui.stackup_source(layout) == (plain_stackup, gui.STACKUP_CHOSEN), "the user can choose another one")
 check(layout.create_cell("inductor2", "SG13_dev", {}) is not None, "PDK pcells can be placed in the assembly's tab")
 
 tab.clear_layers()

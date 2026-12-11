@@ -21,6 +21,9 @@
 Opening a layout made with chiplet_xml_composer also loads its layer names and colors, if its `.lyp` file is in the same
 folder. Only that tab changes: the PDK's technology and devices and your other layouts stay as they are.
 
+**Stackup of assemblies of dies.**  
+A layout made with chiplet_xml_composer brings its stackup: you need not choose it.
+
 ### Fixes
 
 **Ground and nets in assemblies of dies.**  

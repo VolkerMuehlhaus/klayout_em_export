@@ -133,8 +133,8 @@ In detail:
 
 1. **Stackup...**: the stackup XML for this layout (gds2palace for Palace, gds2openEMS for openEMS). It is chosen once and used by every step. It
    is stored in the layout (meta info, saved with it) and as the default for other layouts. The port dialog and the
-   export dialog show it and can change it too. Until you choose one for a layout, the plug-in takes the stackup of
-   your own setupThermal / setupEM file for it (a `.tsimcfg` / `.simcfg` next to it with this GDS file), else the
+   export dialog show it and can change it too. Until you choose one for a layout, the plug-in takes the stackup that
+   chiplet_xml_composer saved with it (an assembly of dies), else that of your own setupThermal / setupEM file for it (a `.tsimcfg` / `.simcfg` next to it with this GDS file), else the
    last one you chose; then the Stackup row says "last used, not chosen for this layout". For an IHP layout, the
    Stackup row warns when the layout draws wiring metals (Metal1 to TopMetal2) that the stackup does not have, e.g.
    an SG13G2 layout with a stackup of another technology: their shapes would be left out of the model.
