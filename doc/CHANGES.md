@@ -2,6 +2,7 @@
 
 ## Highlights
 
+- Assemblies of dies: nets through the bumps, layer names and stackup loaded with the layout (0.8.0)
 - npn emitter windows on Cont: no extra stackup layer for the thermal export (0.7.0)
 - Thermal export without the resistors (0.7.0)
 - Remove Region; Check for Updates (0.6.0)
@@ -13,7 +14,7 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
-## Next version
+## 0.8.0 (11 December 2026)
 
 ### New
 
