@@ -28,7 +28,8 @@ NEAR_UM = 10.0                      # neighbourhood of a port or cut (µm, at le
 
 
 def wiring(stackup):
-    """(metal layers {layer key: name}, connections [(via key, key below, key above)]) that are traced. A layer key
+    """(metal layers {layer key: name}, connections [(via key, key below, key above)]) that are traced. For vias that
+    stand on each other (a bump: pillar and solder cap), the via key is the tuple of their keys. A layer key
     is the GDS layer number, or for a stackup layer with a Datatype a number that holds both (stackup.layer_key):
     a metal on 68/20 and its via on 68/44 are two layers. A derived conductor or via (Metal1 = 8/0 NOT 8/24) is
     traced too, computed from its operands (layers.region)."""
@@ -36,7 +37,7 @@ def wiring(stackup):
     metals = {l.key: l.name for l in stackup.layers
               if l.kind == "conductor" and stackup.is_traced(l) and l.name not in device_level}
     connections = []
-    for via, (below, above) in stackup.via_neighbors().items():
+    for via, (below, above) in {**stackup.via_neighbors(), **stackup.via_stacks()}.items():
         if len(below) == 1 and len(above) == 1 and below[0].key in metals and above[0].key in metals:
             connections.append((via, below[0].key, above[0].key))
     return metals, connections
@@ -51,6 +52,28 @@ def layer_regions(layout, cell, layers, box=None, datatype=0, stackup=None):
         region = stackup_region(layout, cell, stackup, layer, box, datatype)
         if region is not None and not region.is_empty():
             out[layer] = region
+    return out
+
+
+def via_regions(layout, cell, connections, metals, box=None, stackup=None):
+    """{via key: Region} of the vias of connections (wiring), for tracing: a single via as blocks (via_blocks), vias
+    that stand on each other where all of them overlap. Not as blocks: a bump is one large shape, and the metals
+    below and above it need not overlap."""
+    singles = {via for via, _, _ in connections if not isinstance(via, tuple)}
+    stacked = {key for via, _, _ in connections if isinstance(via, tuple) for key in via}
+    drawn = layer_regions(layout, cell, singles | stacked, box, stackup=stackup)
+    out = {}
+    for via, below, above in connections:
+        if isinstance(via, tuple):
+            if all(key in drawn for key in via):
+                common = drawn[via[0]].dup()
+                for key in via[1:]:
+                    common &= drawn[key]
+                if not common.is_empty():
+                    out[via] = common
+        elif via in drawn:
+            traced = below in metals and above in metals
+            out[via] = via_blocks(drawn[via], metals[below], metals[above]) if traced else drawn[via]
     return out
 
 
@@ -166,7 +189,7 @@ class GroundCheck:
         self.other_polygons = 0     # metal polygons not in the ground net
         self.other_nets = None      # number of separate other nets, None if not counted (too many polygons)
         self.metals = {}            # {layer key: merged Region} of the traced metals in the region
-        self.vias = {}              # {layer key: Region} of the vias between them, as blocks (via_blocks)
+        self.vias = {}              # {via key: Region} of the vias between them (via_regions)
         self.connections = []       # [(via key, key below, key above)]
         self.shorted = []           # numbers of via ports whose two ends are on the same net (a short circuit)
         self.stackup = None         # the stackup checked, for derived layers (layers.region)
@@ -225,10 +248,7 @@ def check_ground(layout, cell, stackup, box=None, seeds=(), ports=None):
     them the ground is found from ports ({layer: Port} from ports.collect_ports)."""
     metal_names, connections = wiring(stackup)
     metals = layer_regions(layout, cell, metal_names, box, stackup=stackup)
-    vias = layer_regions(layout, cell, [c[0] for c in connections], box, stackup=stackup)
-    for via, below, above in connections:
-        if via in vias and below in metals and above in metals:
-            vias[via] = via_blocks(vias[via], metals[below], metals[above])
+    vias = via_regions(layout, cell, connections, metals, box, stackup)
     result = GroundCheck()
     result.stackup = stackup
     result.names = metal_names

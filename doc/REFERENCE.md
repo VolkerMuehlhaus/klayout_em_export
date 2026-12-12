@@ -15,8 +15,8 @@ summary; the arrow shows its details and buttons.
 - **Region**: what the export uses right now, following the selection: the bounding box of the selection, else
   the EM region box (layer 800/0), else the whole cell. A selection of port shapes only does not count (details:
   Mark Region from Selection, Draw Region, Split Region, Remove Region).
-- **Ground**: the ground net, traced through the vias in the EM region box (or the whole cell). It is checked on
-  every refresh (a very large region: Run Checks in the details). A layout without EM setup (no region box, no
+- **Ground**: the ground net, traced through the vias, and the bumps between a die and an interposer, in the EM
+  region box (or the whole cell). It is checked on every refresh (a very large region: Run Checks in the details). A layout without EM setup (no region box, no
   shapes on the port layers in its cell, no ground marks) whose stackup is only the last one used is not checked:
   Ground and Devices say "not checked: no EM setup in this layout yet" until the stackup is chosen, a region or port
   is drawn, or Run Checks is pressed. A closed panel (EM switched off, also at the next KLayout start) checks
@@ -133,8 +133,8 @@ In detail:
 
 1. **Stackup...**: the stackup XML for this layout (gds2palace for Palace, gds2openEMS for openEMS). It is chosen once and used by every step. It
    is stored in the layout (meta info, saved with it) and as the default for other layouts. The port dialog and the
-   export dialog show it and can change it too. Until you choose one for a layout, the plug-in takes the stackup of
-   your own setupThermal / setupEM file for it (a `.tsimcfg` / `.simcfg` next to it with this GDS file), else the
+   export dialog show it and can change it too. Until you choose one for a layout, the plug-in takes the stackup that
+   chiplet_xml_composer saved with it (an assembly of dies), else that of your own setupThermal / setupEM file for it (a `.tsimcfg` / `.simcfg` next to it with this GDS file), else the
    last one you chose; then the Stackup row says "last used, not chosen for this layout". For an IHP layout, the
    Stackup row warns when the layout draws wiring metals (Metal1 to TopMetal2) that the stackup does not have, e.g.
    an SG13G2 layout with a stackup of another technology: their shapes would be left out of the model.

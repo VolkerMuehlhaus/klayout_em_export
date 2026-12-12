@@ -114,6 +114,8 @@ The one of your technology and simulator, e.g. `SG13G2_FEM_200um.xml` from gds2p
 for Palace. The stackup tells the plug-in which layers are metals and vias, how high they are, and which layers to
 export. It is stored with the layout and used as the default for the next layout you open.
 
+A layout from chiplet_xml_composer brings its stackup: there is nothing to choose.
+
 ### Do I need to remove the dummy fill?
 
 For the view, usually yes: tens of thousands of fill tiles clutter the layout and slow down the checks. For the EM

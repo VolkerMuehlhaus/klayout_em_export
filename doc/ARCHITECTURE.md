@@ -60,7 +60,7 @@ modules only collect input and call the core.
 | `stackup.py` | Reads a gds2palace stackup XML: the GDS layers the EM model reads (derived layers replaced by their source layers), metal names, z positions (`is_above`; applies `<Substrate Offset>`; `unresolved()` lists metals and vias whose height is a variable, which the panel warns about). A small parser of its own, because KLayout's Python cannot import gds2palace; `test_stackup_drift.py` guards it against gds2palace's reader. |
 | `locate.py` | Finds metals at a point or port shape: `edge_at` (via port), `gap_at` (in-plane port), `metals_at`, `next_port_layer`. |
 | `ports.py` | Port settings as a shape property (`PortSettings`), collecting ports, checks, export numbering, via port directions, the `.simcfg` port list, the port map. |
-| `connectivity.py` | Traces metal through vias: the ground net (`check_ground`), shorted via ports, the net of each port (`port_nets`). Vias are traced as blocks (`via_blocks`). |
+| `connectivity.py` | Traces metal through vias: the ground net (`check_ground`), shorted via ports, the net of each port (`port_nets`). Vias are traced as blocks (`via_blocks`); vias that stand on each other, like the parts of a bump in an assembly of dies, as one connection where all of them overlap (`Stackup.via_stacks`, `via_regions`). |
 | `dummyfill.py` | EM > Clean Up Layout > Remove Dummy Fill: floating, repeated shapes on the stackup's conductor and sheet layers (any datatype), never on via layers; deleted where they are, tile cell placements one by one, empty or unplaced cells deleted. |
 | `density.py` | EM > Clean Up Layout > Fill Density Holes and Merge Metal: density holes (cheesing) filled with gds_prepare_for_EM's hole rule, then each metal layer of the cell merged, with the metal of plain subcells placed twice or more or holding filled holes (`plain_cells`). |
 | `boundary.py` | Where conductors cross the EM region box: proposed via ports on the cut, or port wall ports; at a cut between two pieces always one port wall port per piece. Remove Region (`remove_region`: the boxes, and the ports made at their edges, `edge_ports`). |
@@ -81,6 +81,7 @@ modules only collect input and call the core.
 | `gui.py` | Menu, dialogs (export, port settings), persistence (layout meta info and settings file), setupEM / EMStudio launch (`open_simcfg`, `launch_command`). |
 | `panel.py` | The docked EM panel: the workflow as a checklist. A tab bar switches the mode (remembered in the settings file): EM (Stackup, Region, Ground, Devices, Ports) or Thermal (Stackup, Region, Sources, Names, Boundary, with the heat source table). It refreshes after its own actions; a change by hand (Del, Undo) only changes the selection, so it keeps a fingerprint of the region boxes and port shapes (`_fingerprint`), refreshes when it changed after a selection change, and checks it before a table action (`_up_to_date`): the rows hold the crossings and port shapes of the last refresh. |
 | `tool.py` | The EM Port tool (`pya.Plugin`): hover preview, click for a via port, Shift+click for an in-plane port. The EM Ground tool, the Split Region tool and the Draw Region tool (drag a rectangle: the EM region box). |
+| `layernames.py` | An assembly's layer names: loads chiplet_xml_composer's `<name>.lyp` (told by a comment in the file) when `<name>.gds` is opened, in that tab only, never with several layouts in one tab. `stackup_file`: the `<name>.xml` saved with it. |
 | `circuit.py` | Create Circuit dialog; runs `tools/spice_wrapper.py`. |
 | `tools/spice_wrapper.py` | Port map + `.sNp` -> netlist with the PDK devices, per simulator. |
 | `tools/make_icon.py` | Draws the EM Port tool icon. |
@@ -298,7 +299,7 @@ the `.tsimcfg` only; gds2palace's `util_thermal_map` and setupThermal's **Load p
 For devices with a footprint (coarse thermal models, below) also `footprint`: `rect_um`, `target_layer`, `from`
 (`shape` or `bbox`), and `cut_by_region: true` only when the region cut it. `MAP_FORMAT` stays 1: the key is
 optional, and readers ignore keys they don't know. gds2palace's
-`more_examples/thermal_simulation_using_Elmer/thermal_model_files.md` describes the map for its readers, and
+`doc/file_formats/thermal_model_files.md` describes the map for its readers, and
 `tests/data/thermalmap_footprints.json` is the same file in both repositories (gds2palace's
 `tests/test_sibling_copies.py`).
 

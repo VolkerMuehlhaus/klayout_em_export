@@ -158,6 +158,10 @@ def find_fill(layout, cell, stackup, mincount=MINCOUNT):
     datatypes (markers); drawn metal alone, and kept where it touches a shape of another datatype. A drawn layer of
     a derived conductor is judged on the derived metal too: a shape inside a connected polygon of it stays."""
     neighbors = stackup.via_neighbors()             # {via key: (metals below, metals above)}
+    for vias, (below, above) in stackup.via_stacks().items():     # a bump: its lowest and its highest part
+        for via, (under, over) in ((vias[0], (below, [])), (vias[-1], ([], above))):
+            known = neighbors.get(via, ([], []))
+            neighbors[via] = (known[0] + under, known[1] + over)
     blocked = _blocked(layout, cell, stackup)
     derived_of = stackup.derived_metal_sources()     # {drawn key: [derived conductor keys]}
     connected = {}                                   # derived conductor key -> _connected_derived, computed once

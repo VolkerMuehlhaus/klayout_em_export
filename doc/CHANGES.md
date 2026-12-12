@@ -2,6 +2,7 @@
 
 ## Highlights
 
+- Assemblies of dies: nets through the bumps, layer names and stackup loaded with the layout (0.8.0)
 - npn emitter windows on Cont: no extra stackup layer for the thermal export (0.7.0)
 - Thermal export without the resistors (0.7.0)
 - Remove Region; Check for Updates (0.6.0)
@@ -12,6 +13,24 @@
 - Faster with large layouts; EM off when the panel is closed (0.4.0)
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
+
+## 0.8.0 (11 December 2026)
+
+### New
+
+**Layer names in assemblies of dies.**  
+Opening a layout made with chiplet_xml_composer also loads its layer names and colors, if its `.lyp` file is in the same
+folder. Only that tab changes: the PDK's technology and devices and your other layouts stay as they are.
+
+**Stackup of assemblies of dies.**  
+A layout made with chiplet_xml_composer brings its stackup: you need not choose it.
+
+### Fixes
+
+**Ground and nets in assemblies of dies.**  
+With the stackup of dies on an interposer, the ground check stopped at the bumps: the ground of a die and that of the
+interposer counted as separate. With two dies of the same technology, it did not even find the vias inside the dies.
+Now the nets go through the bumps and through every die.
 
 ## 0.7.0 (10 December 2026)
 

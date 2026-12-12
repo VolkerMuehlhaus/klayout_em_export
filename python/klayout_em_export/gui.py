@@ -16,6 +16,7 @@ from .locate import create_layers, drawn_metals, metals_at, via_layers
 from .pipeline import EM_REGION, META_GROUND, META_OUTPUT, META_STACKUP, export_checks, export_em
 from .ports import DIRECTIONS, PROP_KEY, PortSettings, check_ports, collect_ports, ports_of, settings_of
 from .selection import Selection
+from . import layernames
 from .simcfg import em_export_purposes, own_setup_files
 from .layers import polygon_at, region as layer_region
 from .stackup import Stackup, key_text
@@ -168,7 +169,7 @@ def set_layout_value(layout, meta_name, value, description):
 
 # ---------- stackup, one per layout ----------
 
-STACKUP_CHOSEN, STACKUP_LAST = "chosen", "last used"
+STACKUP_CHOSEN, STACKUP_LAST, STACKUP_ASSEMBLY = "chosen", "last used", "chiplet_xml_composer"
 
 
 def _config_stackup(layout_file, suffix):
@@ -191,7 +192,8 @@ def exported_model(layout, layout_file=None):
 
 
 def stackup_source(layout, kind="em", layout_file=None):
-    """(path, how) of the stackup the plug-in uses for layout. how: STACKUP_CHOSEN (chosen for this layout), the file
+    """(path, how) of the stackup the plug-in uses for layout. how: STACKUP_CHOSEN (chosen for this layout),
+    STACKUP_ASSEMBLY (an assembly of dies: chiplet_xml_composer saved it with the layout), the file
     name of the layout's own setupThermal / setupEM file whose stackup it is (kind 'thermal' looks at .tsimcfg first,
     'em' at .simcfg), STACKUP_LAST (the last one chosen, for another layout); ("", "") if there is none.
     layout_file: the layout's file (default: found through the open views)."""
@@ -199,6 +201,9 @@ def stackup_source(layout, kind="em", layout_file=None):
     if path and os.path.isfile(path):
         return path, STACKUP_CHOSEN
     layout_file = layout_file or _layout_file(layout)
+    path = layernames.stackup_file(layout_file)
+    if path:
+        return path, STACKUP_ASSEMBLY
     for suffix in ((".tsimcfg", ".simcfg") if kind == "thermal" else (".simcfg", ".tsimcfg")):
         found = _config_stackup(layout_file, suffix)
         if found:
@@ -1928,7 +1933,9 @@ def install_menu():
     if _actions:
         _start_panel()      # installed already (a second autorun, a reloaded macro): the menu stays as it is
         return
+    from . import layernames
     from .tool import GroundToolFactory, PortToolFactory, RegionToolFactory, SplitToolFactory
+    layernames.watch(pya.Application.instance().main_window())
     _actions.append(PortToolFactory())     # registers the EM Port tool in the toolbar
     _actions.append(GroundToolFactory())   # and the EM Ground tool
     _actions.append(SplitToolFactory())    # and the Split Region tool
