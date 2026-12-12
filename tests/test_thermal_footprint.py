@@ -77,6 +77,10 @@ check(row.get("footprint") == {"rect_um": [-2.45, -2.43, 8.0, 2.88], "target_lay
       "npn13G2 Nx = 4: footprint = its TRANS rectangle on Activ")
 with open(os.path.join(DATA_DIR, "thermalmap_footprints.json")) as f:
     fixture = json.load(f)
+# "source" (the layout exported from, the plug-in version) differs per run and version: checked in
+# test_thermal_map_keys.py, not part of the fixture
+check("source" in thermal_map, "the map says which layout it was exported from")
+thermal_map = {key: value for key, value in thermal_map.items() if key != "source"}
 check(thermal_map == fixture, "the map equals tests/data/thermalmap_footprints.json (gds2palace's fixture)")
 if thermal_map != fixture:
     for key in sorted(set(thermal_map) | set(fixture)):

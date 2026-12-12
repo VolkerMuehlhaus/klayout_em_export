@@ -2,6 +2,7 @@
 
 ## Highlights
 
+- Assemblies of dies: heat sources from each die's own thermal export (0.9.0)
 - Assemblies of dies: nets through the bumps, layer names and stackup loaded with the layout (0.8.0)
 - npn emitter windows on Cont: no extra stackup layer for the thermal export (0.7.0)
 - Thermal export without the resistors (0.7.0)
@@ -13,6 +14,21 @@
 - Faster with large layouts; EM off when the panel is closed (0.4.0)
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
+
+## 0.9.0 (not released yet)
+
+### New
+
+**Dies in an assembly: heat sources from each die's own export.**  
+The thermal map now records the layout it was exported from. chiplet_xml_composer uses it when it merges the
+thermal exports of an assembly's dies, see [Dies in an assembly](userguide/klayout_em_export_userguide.md#dies-in-an-assembly).
+In an assembly layout, the Sources row says where the dies' heat sources come from.
+
+### Changed
+
+**A die's own layout with an assembly's stackup.**  
+The Stackup row names the cause when the stackup has the layout's metals on other numbers (the combined stackup of an
+assembly), and the Devices and Sources rows warn as long as it does.
 
 ## 0.8.0 (11 December 2026)
 

@@ -116,6 +116,13 @@ export. It is stored with the layout and used as the default for the next layout
 
 A layout from chiplet_xml_composer brings its stackup: there is nothing to choose.
 
+### The Stackup row says the stackup has my metals "on other numbers".
+
+You opened a die's own layout with the combined stackup of an assembly from chiplet_xml_composer. In that
+stackup, the die's layers are moved to other numbers (Metal1 on 1008), so it only fits the assembly layout saved
+with it. Choose the die's own stackup for the die's layout. The Devices and Sources rows warn too as long as this
+is so: the model would leave the die's metal out.
+
 ### Do I need to remove the dummy fill?
 
 For the view, usually yes: tens of thousands of fill tiles clutter the layout and slow down the checks. For the EM
@@ -437,6 +444,14 @@ source, the size of the area where it really heats (the emitter, the gate finger
 where the heat leaves the chip, and Elmer computes the temperatures. With an LVS database, the results carry your
 schematic instance names, ready to set as temperature rise in the circuit. Resistor temperatures are not validated
 yet.
+
+### How do I get the device temperatures of dies in an assembly?
+
+Not from the assembly layout: chiplet_xml_composer saves it flat and with other layer numbers, so the plug-in
+finds no devices there (the Sources row says so). Export each die for thermal from its own layout, with its own
+stackup, then save the assembly for thermal simulation in chiplet_xml_composer. It places each die's export in the
+assembly and merges their heat sources, names and powers. After a change of a die, export it again and save the
+assembly again. See [Dies in an assembly](userguide/klayout_em_export_userguide.md#dies-in-an-assembly).
 
 ## Scripts and AI agents
 

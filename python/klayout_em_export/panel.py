@@ -17,6 +17,7 @@ from .boundary import WALL_OF, find_crossings
 from .connectivity import check_ground, wiring
 from .export import marker_box
 from .lvs import assign_names, read_lvs_devices
+from . import layernames
 from .pipeline import metals_not_in_stackup, stackup_warning
 from .pieces import outer_ports, piece_ports, split_state
 from .ports import collect_ports, device_of, export_numbering, export_port_numbers, is_complete, port_problems
@@ -91,12 +92,17 @@ class Step(pya.QWidget):
         if details is not None:
             details.setVisible(False)
             column.addWidget(details)
+        # why this line cannot be OK while another one warns (the stackup leaves out metal the layout draws): an OK
+        # is then shown as WARN with this reason
+        self.capped = None
 
     def _toggled(self, shown):
         self.details.setVisible(shown)
         self.arrow.setArrowType(pya.Qt.DownArrow if shown else pya.Qt.RightArrow)
 
     def set(self, state, text, tip=""):
+        if state == OK and self.capped:
+            state, text = WARN, f"{text} ({self.capped})"
         self.mark.setText(f'<span style="color:{state[1]}; font-weight:bold">{state[0]}</span>')
         self.summary.setText(text)
         self.summary.setToolTip(tip or text)
@@ -440,11 +446,16 @@ class EMPanel(pya.QWidget):
         path = gui.stackup_path(layout, kind)
         stackup, error = gui.read_stackup(path) if path else (None, "none chosen yet")
         if stackup is None:
+            for step in (self.devices_step, self.sources_step):
+                step.capped = None
             self.stackup_step.set(ERROR, f"{error}: open the details to choose one")
             self.stackup_detail.setText(path or "")
         else:
             unresolved = stackup.unresolved()
-            missing = stackup_warning(metals_not_in_stackup(layout, cv.cell, stackup, gui.layout_technology(layout)[0]))
+            missing = stackup_warning(metals_not_in_stackup(layout, cv.cell, stackup, gui.layout_technology(layout)[0]),
+                                      stackup)
+            for step in (self.devices_step, self.sources_step):
+                step.capped = "but the stackup leaves out metal of the layout, see Stackup" if missing else None
             if missing:
                 self.stackup_step.set(WARN, f"{gui.stackup_label(layout, kind)[1]}: {missing}", path)
             elif unresolved:
@@ -1007,6 +1018,12 @@ class EMPanel(pya.QWidget):
             self.sources_step.set(OK, "no device support for this technology")
         elif blocked:
             self.sources_step.set(ERROR, "no layer for the heat sources", blocked)
+        elif not sources and layernames.layer_file(gui._layout_file(layout)):
+            # an assembly of dies from chiplet_xml_composer: flat, renamed cells; its devices are not found here
+            self.sources_step.set(WARN, f"no devices: an assembly of dies{own}",
+                                  "The heat sources of the dies come from each die's own thermal export: export each "
+                                  "die from its own layout, then save the assembly for thermal simulation in "
+                                  "chiplet_xml_composer, which merges them." + own_tip)
         elif not sources:
             self.sources_step.set(OK if own_sources else WARN, f"no devices{own}" if own_sources else
                                   "no devices in the region: the export has no heat sources", own_tip.strip())

@@ -5,6 +5,7 @@ Nothing here reads or writes the settings file (~/.klayout_em_export.json) or th
 passes the stackup, the ground marks (seeds) and the technology."""
 import json
 import os
+import re
 
 from .connectivity import check_ground, net_labels, port_net_names, port_nets
 from .devices import device_shapes, find_devices, mark_replaced, orphaned_tags, unconnected_terminals
@@ -60,10 +61,23 @@ def metals_not_in_stackup(layout, cell, stackup, technology):
     return missing
 
 
-def stackup_warning(missing):
-    """The text for metals_not_in_stackup's result, or None."""
+def stackup_warning(missing, stackup=None):
+    """The text for metals_not_in_stackup's result, or None. With the stackup: if it has these metals under their name
+    (or the name with _2, _3, ...) on other numbers, it is the combined stackup of an assembly of dies, made by
+    chiplet_xml_composer, and the layout one of the dies: the text says so and what to do."""
     if not missing:
         return None
+    moved = []
+    for name in missing:
+        layer = None if stackup is None else next(
+            (l for l in stackup.layers if l.name == name or re.fullmatch(re.escape(name) + r"_\d+", l.name or "")), None)
+        if layer is not None:
+            moved.append(f"{layer.name} on {layer.layer}")
+    if moved:
+        return (f"{', '.join(missing)} drawn in the layout, but this stackup has them on other numbers "
+                f"({', '.join(moved[:2])}): the combined stackup of an assembly of dies, which only the assembly layout "
+                "fits. For this die's own layout, choose its own stackup; for the assembly, open the layout saved with "
+                "this stackup")
     return (f"{', '.join(missing)} drawn in the layout but not in this stackup (a stackup for another technology?): "
             "left out of the model")
 

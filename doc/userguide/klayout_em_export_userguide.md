@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-12-11, plug-in version 0.8.0
+Document version: 2026-12-12, plug-in version 0.9.0
 
 ## Contents
 [What the plug-in does](#what-the-plug-in-does)
@@ -1121,6 +1121,23 @@ In your circuit simulator, set each instance's temperature rise to its `dT_mean_
   the other devices (a thermal run without this device's power).
 - A device's power depends on its temperature. If the temperatures change the powers noticeably, simulate the
   circuit again with the new temperatures, load the new powers, and run the thermal model once more.
+
+### Dies in an assembly
+
+An assembly of dies from chiplet_xml_composer (dies on an interposer or on each other) is saved as one flat
+layout, with the dies' layers on other numbers. The plug-in can't recognise devices there: the Sources row of an
+assembly layout says "no devices: an assembly of dies". The heat sources of the dies come from each die instead:
+
+1. Open the die's own layout, with the die's own stackup, and **Export for Thermal...** as for a single chip.
+   Load the powers there or later.
+2. In chiplet_xml_composer, give the part its thermal export, then save the assembly for thermal simulation. The
+   composer places each die's export in the assembly and merges the heat sources, their names (`U2.Q1`) and their
+   powers into one setupThermal file.
+3. Open that file in setupThermal, choose the heat sink, and run.
+
+The thermal map of each export records the layout it was made from (`source`). The composer uses it to tell you
+when a die's layout changed after its export: then export the die again and save the assembly again. Powers set
+for the assembly are kept, unless the die's own export brings new ones.
 
 ## Troubleshooting
 
