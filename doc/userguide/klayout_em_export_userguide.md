@@ -789,6 +789,11 @@ The result shows what was written:
 For the snp2le choices you get two files: the circuit (`..._ngspice.cir`) and the EM model's equivalent circuit
 (`..._le.cir`), which the circuit includes.
 
+**Fit order:** Create Circuit starts with a small equivalent circuit (snp2le order 6) and makes it larger (order 10,
+then 16) when the fit is not close enough: when its error over all S-parameters is too large, or when the fit had to
+be moved much to meet the 0 Hz point, a sign of a poor fit at low frequencies. The result says which order it used.
+More ports usually need a higher order; a larger circuit simulates a little slower.
+
 **Noise:** the equivalent circuit carries the thermal noise of the EM structure, the noise its losses really produce
 (snp2le's thermal noise option). Without it, a noise figure misses the loss of the EM structure: in the cascode
 example, 1.74 dB instead of 1.81 dB at 10 GHz in ngspice. snp2le adds this noise only when the fitted model is
@@ -813,7 +818,8 @@ circuit file list each pin with its port number. Inside:
 - **the PDK transistor models**, each terminal connected directly to its port's pin (npn13G2 with Nx, le, we from
   your layout);
 - **the resistors**: PDK models, or ideal resistors of the label value for static resistor cells;
-- **1 mH inductors** between the ports of each net, and to ground for the ground net.
+- **1 mH inductors** between the ports of each net, and to ground for the ground net (each with 1 mΩ in series, so
+  that your testbench may join two pins of one net).
 
 ![Around the transistors: device pins on the EM pins, and the 1 mH ties](images/13_device_wiring.png)
 
@@ -894,6 +900,26 @@ s21_100g            =  7.91200e+00
 
 The model library lines come from the testbench here (`.lib $::SG13G2_MODELS/...`). If you gave Create Circuit the
 PDK folder, the circuit file has them too: remove them in one of the two places.
+
+### Devices of dies in an assembly
+
+An assembly of dies from chiplet_xml_composer is one flat layout, with the dies' layers on other numbers: the
+plug-in can't find the dies' devices there. So the devices are replaced in each die's own layout, and the ports
+travel with the die:
+
+1. Open the die's own layout, with the die's own stackup. **Replace All** (with the resistors, if you want them as
+   PDK models too), save the die, then **Export for EM** of the whole die.
+2. In chiplet_xml_composer, choose EM at the top, give the die its EM export (Devices, on the die's page) and save
+   the assembly. The die comes from its export: without the devices' shapes, with their REF patches and ports.
+3. Open the assembly here, add your ports and **Export for EM**. The Devices row says how many devices of the dies
+   are replaced; the port map names each one with its type and parameters.
+4. After the simulation, **Create Circuit** on the assembly's port map puts the PDK models back, as for a single
+   chip. For an assembly split at the bumps, use the port map the composer wrote next to the split
+   (`<name>_split_portmap.json`): it finds the joined result by itself.
+
+Each device port keeps its device's type and parameters (GDS property 205), so the port map has them also where
+the device itself is gone. The port map of an EM export records the layout it was made from (`source`), as the
+thermal map does: the composer tells you when the die changed after its export.
 
 ## The cascode example: results
 
@@ -1151,6 +1177,7 @@ for the assembly are kept, unless the die's own export brings new ones.
 | short circuit: both ends of via port(s) ... on the same net | the port is shorted by the layout, close to the port | check the port's from/to layers |
 | the marked ground is N separate pieces in the region | the marked ground pieces connect only outside the region | enlarge the region, or check the marks |
 | large region, not checked: Run Checks in the details | checks are skipped for speed | press Run Checks |
+| N device(s) of the dies, replaced in their own layouts (M ports) | an assembly of dies: the device ports came with each die's EM export | nothing; to change a device, edit the die's layout, export it again and save the assembly again |
 | exported EM model: N device(s) replaced by M port(s) | the open layout is an export (the GDS file of its own `.simcfg`): the export removed the replaced devices and kept their ports | nothing; Replace All and Undo Replace are off here, also when the stackup file is missing ("needs a stackup (exported EM model: ...)"). To change devices, edit the original layout and export again |
 | not checked: no EM setup in this layout yet | the layout has no region box, ports or ground marks, and its stackup is only the last one used: it may be open for other work | choose the stackup, mark a region or draw a port; or press Run Checks |
 | N cut, no ground marked | the region box cuts metal, but no ground is marked yet, so every cut counts as signal (one row for all) | mark ground (chapter 7); the cuts are then sorted into ground and signal |
@@ -1194,7 +1221,7 @@ Saving the layout keeps its EM setup. The export copies none of this into `<name
 | --- | --- |
 | Port settings (metals, direction, Z0) | GDS property 200 on each port shape |
 | Boundary port mark | GDS property 201 on ports made by Create Proposed Ports |
-| Replaced device | GDS property 202 on the device's REF patch and ports |
+| Replaced device | GDS property 202 on the device's REF patch and ports, 205 its type and parameters |
 | Piece name (p1, p2, ...) | GDS property 203 on each EM region box of a split region |
 | Piece of a cut port | GDS property 204 on ports made at a cut between two pieces |
 | Stackup, last export, ground marks | layout meta info `klayout_em_export.stackup`, `.output`, `.ground` |

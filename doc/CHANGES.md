@@ -2,7 +2,7 @@
 
 ## Highlights
 
-- Assemblies of dies: heat sources from each die's own thermal export (0.9.0)
+- Assemblies of dies: device ports and heat sources from each die's own export (0.9.0)
 - Assemblies of dies: nets through the bumps, layer names and stackup loaded with the layout (0.8.0)
 - npn emitter windows on Cont: no extra stackup layer for the thermal export (0.7.0)
 - Thermal export without the resistors (0.7.0)
@@ -23,6 +23,28 @@
 The thermal map now records the layout it was exported from. chiplet_xml_composer uses it when it merges the
 thermal exports of an assembly's dies, see [Dies in an assembly](userguide/klayout_em_export_userguide.md#dies-in-an-assembly).
 In an assembly layout, the Sources row says where the dies' heat sources come from.
+
+**Dies in an assembly: devices replaced in each die's own layout.**  
+Replace All now also stores each device's type and parameters on its ports, and the EM export's port map records
+the layout it was exported from. chiplet_xml_composer places a die's EM export with its device ports in the
+assembly; there the Devices row counts them as replaced, and Create Circuit puts the PDK models back. See
+[Devices of dies in an assembly](userguide/klayout_em_export_userguide.md#devices-of-dies-in-an-assembly).
+
+### Fixes
+
+**Create Circuit after exporting an exported model again.**  
+The port map of such an export named no devices, so Create Circuit had to guess them from the cell names. It now
+takes them from the ports.
+
+**Create Circuit: a closer fit of the EM result where it needs one.**  
+The equivalent circuit was always made at snp2le's order 6. For an EM result with many ports that can be too small:
+in a 6-port line with a resistor, the series resistance at 1 GHz came out 1.7 Ω high. Create Circuit now raises
+the order (10, then 16) until the fit is close, and says which order it used.
+
+**Create Circuit: a testbench may join pins of one net.**  
+A GSG probe joins its two gap ports. Such a testbench made the operating point singular in ngspice, because the
+circuit's 1 mH tie between the two pins was then across a single node. Each tie now has 1 mΩ in series. The
+S-parameters are unchanged.
 
 ### Changed
 

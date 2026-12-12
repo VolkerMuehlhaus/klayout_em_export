@@ -422,7 +422,8 @@ harmonic balance) as the S-parameter file itself.
 A device port measures between a device pin and its REF patch, and the patch has no DC connection to anything. So
 the EM result alone does not tell the circuit simulator at which DC potential a transistor sits. The inductors tie
 each terminal to the rest of its net: shorts at DC, so they carry the bias; open at GHz, so the EM model carries the
-signal. The port map tells which ports are on the same net.
+signal. The port map tells which ports are on the same net. Each has 1 mΩ in series, so that your testbench may
+join two pins of one net, as a GSG probe joins its two gap ports.
 
 ### "no 0 Hz point in the .sNp: the EM model is connected through 1 uF DC blocks".
 

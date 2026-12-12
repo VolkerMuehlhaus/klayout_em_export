@@ -32,7 +32,8 @@ direction, signal_layer); a port map without them is from an older export, whose
 DC paths: a port measures a voltage difference, so the EM model does not fix the absolute potential of a device
 whose ports end on its floating REF patch. The port map names each port's net (traced through the layout's vias at
 the export); ports on one net are tied together, and to ground on the ground net, by 1 mH inductors: a short at DC,
-open at GHz. The wires' DC resistance is not modelled. Without a 0 Hz point in the .sNp the EM model's DC is a guess
+open at GHz; each with 1 mOhm in series, so that a testbench may join pins of one net. The wires' DC resistance is
+not modelled. Without a 0 Hz point in the .sNp the EM model's DC is a guess
 (it leaks tens of kOhm between nets): then every port also gets a 1 uF DC block, which keeps the EM model out of the
 DC solution. The device's substrate/bulk pin, not part of the EM model, goes to ground (nmos, npn, resistors) or to
 the source (pmos).
@@ -85,8 +86,19 @@ def snp2le_formats():
     return m.group(1).split(",") if m else []
 
 
-def _run_snp2le(snp, out, fmt, thermal_noise):
-    command = [sys.executable, "-m", "snp2le", "-b", "convert", snp, "--mode", "universal", "--format", fmt, "-o", out]
+# Fit orders that Create Circuit tries, lowest first (snp2le --order: the highest order it may use). A fit is
+# accepted when its rms error over all Sij is at most FIT_RMS and, with a 0 Hz point, snp2le had to move S at 0 Hz
+# by at most FIT_DC_MOVE to pin the model's DC to it: a large move means a poor fit at low frequencies, which the
+# rms over the whole band hides (a 6-port line with a resistor: order 6 had rms 1.3e-3 but moved 1.1e-2, and its
+# series resistance at 1 GHz came out 1.7 ohm high; order 10: rms 1.5e-4, moved 3.4e-4, 0.07 ohm).
+FIT_ORDERS = (6, 10, 16)
+FIT_RMS = 5e-4
+FIT_DC_MOVE = 2e-3
+
+
+def _run_snp2le(snp, out, fmt, thermal_noise, order):
+    command = [sys.executable, "-m", "snp2le", "-b", "convert", snp, "--mode", "universal", "--format", fmt,
+               "--order", str(order), "-o", out]
     if thermal_noise:
         command.append("--thermal-noise")
     result = subprocess.run(command, capture_output=True, text=True)
@@ -94,26 +106,79 @@ def _run_snp2le(snp, out, fmt, thermal_noise):
     return result.returncode == 0 and os.path.isfile(out), report, result
 
 
-def equivalent_circuit(snp, out, fmt, thermal_noise=True):
-    """Run snp2le (universal mode) and return (subcircuit name, pin count, notes) of the equivalent circuit it wrote.
-    thermal_noise: the model carries the EM structure's thermal noise, kT(I - S S^H) at its ports (snp2le
-    --thermal-noise); without it the model is noiseless, since its fit resistors are written noiseless. snp2le adds
-    the noise only to a strictly passive model and refuses otherwise: then the model is made without it, with a note."""
+def fit_quality(report):
+    """(rms, dc_move) from snp2le's report: the rms error of the fit (its [ OK ] line) and how far S at 0 Hz was
+    moved to pin the DC (0 without a 0 Hz point); None where the report has no number."""
+    rms = move = None
+    for line in report:
+        m = re.search(r"\[ OK \].*\brms=([0-9.eE+-]+)", line)
+        if m:
+            rms = float(m.group(1))
+        m = re.search(r"S at 0 Hz moved by ([0-9.eE+-]+)", line)
+        if m:
+            move = float(m.group(1))
+    return rms, (move if move is not None else 0.0)
+
+
+def _quality_text(quality):
+    rms, move = quality
+    return ("rms ?" if rms is None else f"rms {rms:.1e}") + f", 0 Hz moved by {move:.1e}"
+
+
+def _fit_good(quality):
+    rms, move = quality
+    return rms is not None and rms <= FIT_RMS and move <= FIT_DC_MOVE
+
+
+def _fit_at(snp, out, fmt, thermal_noise, order):
+    """(ok, report, result, notes) of one snp2le run; without thermal noise if snp2le cannot add it."""
     notes = []
-    ok, report, result = _run_snp2le(snp, out, fmt, thermal_noise)
+    ok, report, result = _run_snp2le(snp, out, fmt, thermal_noise, order)
     if not ok and thermal_noise:
         print("\n".join(report))
         print("snp2le could not add the thermal noise (see above), the EM model is made without it")
         why = next((l.split("NOT added:", 1)[1].strip() for l in report if "NOT added:" in l), "see snp2le's output")
         notes.append(f"the EM model carries no thermal noise, snp2le could not add it ({why}): noise analyses miss "
                      "the EM structure's own noise")
-        ok, report, result = _run_snp2le(snp, out, fmt, False)
+        ok, report, result = _run_snp2le(snp, out, fmt, False, order)
     elif not thermal_noise:
         notes.append("the EM model is noiseless (made without thermal noise): noise analyses miss the EM structure's "
                      "own noise")
-    print("\n".join(report))
-    if not ok:
+    return ok, report, result, notes
+
+
+def equivalent_circuit(snp, out, fmt, thermal_noise=True):
+    """Run snp2le (universal mode) and return (subcircuit name, pin count, notes) of the equivalent circuit it wrote.
+    thermal_noise: the model carries the EM structure's thermal noise, kT(I - S S^H) at its ports (snp2le
+    --thermal-noise); without it the model is noiseless, since its fit resistors are written noiseless. snp2le adds
+    the noise only to a strictly passive model and refuses otherwise: then the model is made without it, with a note.
+    The fit order: the lowest of FIT_ORDERS whose fit is good (fit_quality); if none is, the highest that worked."""
+    tried = []                          # (order, quality) of the fits made, lowest order first
+    for order in FIT_ORDERS:
+        ok, report, result, notes = _fit_at(snp, out, fmt, thermal_noise, order)
+        if not ok:
+            break
+        kept = report, notes
+        tried.append((order, fit_quality(report)))
+        if _fit_good(tried[-1][1]):
+            break
+    if not tried:
+        print("\n".join(report))
         sys.exit(f"snp2le failed:\n{result.stdout}\n{result.stderr}")
+    order, quality = tried[-1]
+    if not ok:                          # a higher order failed: fit the last one that worked again
+        ok, report, result, notes = _fit_at(snp, out, fmt, thermal_noise, order)
+        if not ok:
+            sys.exit(f"snp2le failed:\n{result.stdout}\n{result.stderr}")
+        kept = report, notes
+    report, notes = kept
+    print("\n".join(report))
+    if len(tried) > 1:
+        lower = "; ".join(f"order {o}: {_quality_text(q)}" for o, q in tried[:-1])
+        print(f"fit order {order}, the lower ones fit less well ({lower})")
+    if not _fit_good(quality):
+        notes.append(f"the EM model's fit is not as close as wanted even at order {order} ({_quality_text(quality)}):"
+                     " check the circuit against the .sNp")
     for line in open(out):
         words = line.replace("(", " ( ").split()
         if words and words[0].lower() in (".subckt", "subckt"):
@@ -218,7 +283,9 @@ def build(portmap, em_pins, dc_blocks, name, numbered_pins=False):
         if kind is not None:
             c.kinds.add(kind)
 
-    # DC paths of the wiring: 1 mH between the ports of one net, to ground on the ground net
+    # DC paths of the wiring: 1 mH between the ports of one net, to ground on the ground net. Each with 1 mOhm in
+    # series: a testbench that joins two pins of one net (a GSG probe on two gap ports) would otherwise put an ideal
+    # inductor across one node, which makes the operating point singular.
     nets = {}
     for n, r in ports.items():
         if r.get("net") is not None:
@@ -226,7 +293,9 @@ def build(portmap, em_pins, dc_blocks, name, numbered_pins=False):
     c.items.append(("comment", "DC paths of the wiring (open at RF)"))
     for (net, ground), members in sorted(nets.items()):
         chain = (["0"] if ground else []) + members
-        c.items += [("L", f"Ldc{net}_{i}", a, b, "1m") for i, (a, b) in enumerate(zip(chain, chain[1:]))]
+        for i, (a, b) in enumerate(zip(chain, chain[1:])):
+            middle = f"dc{net}_{i}"
+            c.items += [("L", f"Ldc{net}_{i}", a, middle, "1m"), ("R", f"Rdc{net}_{i}", middle, b, "1m")]
     if not nets:
         c.notes.append("the port map has no nets: no DC paths, the devices get no defined bias (export again)")
 

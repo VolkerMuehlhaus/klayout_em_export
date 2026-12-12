@@ -354,7 +354,9 @@ The wrapper wires each device terminal straight to its EM pin. This grounds the 
 
 A port measures a voltage difference, so the EM model does not fix a device's absolute DC potential. The ports of
 each net (traced through the vias at the export) are tied together, and to ground on the ground net, by 1 mH:
-a short at DC, open at GHz. The wires' DC resistance is not modelled.
+a short at DC, open at GHz. Each tie has 1 mΩ in series: a testbench that joins two pins of one net (a GSG probe on
+two gap ports) would otherwise put an ideal inductor across one node, and the operating point is singular. The
+wires' DC resistance is not modelled.
 
 Rejected or kept only as documented variants: ideal transformers for floating references (hard to read), REF
 patches tied to ground in the EM model (dropped), patches on the EPI (`doc/test_cascode_epi_tie`: no ties needed,

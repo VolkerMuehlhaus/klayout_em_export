@@ -163,7 +163,7 @@ ly = pya.Layout()
 ly.technology_name = "sg13g2"
 ly.read(out("c3.gds"))
 direct = export_em(ly, ly.cell(cell), Stackup(STACKUP), out("cascode_direct_em.gds"), tech.for_layout(ly)[0],
-                   seeds=cli.ground_seeds(ly))
+                   seeds=cli.ground_seeds(ly), layout_file=out("c3.gds"))
 for suffix in ("_portmap.json", ".simcfg"):
     a = json.load(open(out("cascode_cli_em" + suffix)))
     b = json.load(open(out("cascode_direct_em" + suffix)))

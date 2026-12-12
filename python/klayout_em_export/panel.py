@@ -40,6 +40,10 @@ EXPORTED_DETAIL = ("This layout is the GDS file of {file}, an EM model written b
                    "replaced by ports and their shapes removed. Replace All and Undo Replace are off here (Undo "
                    "Replace would delete the device ports). To change devices, edit the original layout and export "
                    "again.")
+ASSEMBLY_DETAIL = ("An assembly of dies, saved by chiplet_xml_composer: each die's devices were replaced by ports in "
+                   "the die's own layout, and its EM export brought the ports here, with each device's type and "
+                   "parameters. Export for EM writes them into the port map, so Create Circuit puts the PDK models "
+                   "back. To change a device, edit the die's layout, export it again and save the assembly again.")
 IDLE_DETAIL = ("checks start with the first step: choose the stackup, mark a region or draw ports, or press "
                "Run Checks. A layout opened for other work is not checked, that keeps large layouts fast to open")
 
@@ -589,7 +593,8 @@ class EMPanel(pya.QWidget):
         resistors = [d for d in devices if d.is_resistor]
         self._fill_devices(devices, layout, technology)
         lines = [f"{count} x {qname}: cannot be read, not in the EM model as a device" for qname, count in unknown]
-        from .devices import REF_NAME, missing_library_note, orphaned_tags, touching_patches, unconnected_terminals
+        from .devices import (REF_NAME, missing_library_note, orphaned_tags, replaced_elsewhere_tags, touching_patches,
+                              unconnected_terminals)
         library_note = missing_library_note(devices)
         if library_note:
             lines.insert(0, library_note[1])
@@ -602,6 +607,10 @@ class EMPanel(pya.QWidget):
         touching = touching_patches(layout, cell, stackup)
         loose = unconnected_terminals(layout, devices, self.result) if self.result is not None else []
         orphans = orphaned_tags(layout, cell, devices)
+        # an assembly of dies: the dies' device ports come from their own EM exports, with the devices' info
+        from_dies = (replaced_elsewhere_tags(layout, cell, devices)
+                     if layernames.layer_file(gui._layout_file(layout)) else {})
+        orphans = {i: p for i, p in orphans.items() if i not in from_dies}
         # an exported EM model (the GDS file of its own setupEM file): the export removed the replaced devices' shapes
         # and kept the tagged ports, so every one looks "no longer there". Undo Replace would delete the device ports.
         if orphans and not devices and gui.exported_model(layout):
@@ -620,10 +629,17 @@ class EMPanel(pya.QWidget):
                   "Undo Replace, then Replace All" for i, p in sorted(orphans.items())]
         self.devices_detail.setText("\n".join(lines) or ("" if devices else technology.NO_DEVICES))
         self.devices_detail.setVisible(bool(_get(self.devices_detail.text)))
+        if from_dies:
+            lines.insert(0, ASSEMBLY_DETAIL)
+            self.devices_detail.setText("\n".join(lines))
+            self.devices_detail.setVisible(True)
+        dies_text = (f"{len(from_dies)} device(s) of the dies, replaced in their own layouts "
+                     f"({sum(len(p) for p in from_dies.values())} ports)") if from_dies else ""
         if not devices and not unknown and not orphans:
-            self.devices_step.set(OK, "none" if technology.KLAYOUT_TECHNOLOGIES else "no device support")
+            self.devices_step.set(OK if not (touching or loose) else WARN,
+                                  dies_text or ("none" if technology.KLAYOUT_TECHNOLOGIES else "no device support"))
             return
-        parts = []
+        parts = [dies_text] if dies_text else []
         if transistors:
             parts.append(f"{len(transistors)} transistor(s), {sum(d.replaced for d in transistors)} replaced")
         if resistors:

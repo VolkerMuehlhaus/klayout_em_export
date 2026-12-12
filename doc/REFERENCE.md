@@ -399,7 +399,8 @@ N-port), and VACASK cannot yet (Touchstone import is planned).
   10 GHz, 0.4 dB at 200 GHz, than with the patches floating.
 - DC: a port measures a voltage difference, so the EM model does not fix a device's absolute potential. The ports of
   each net (from the port map, traced through the layout's vias at the export) are tied together, and to ground on
-  the ground net, by 1 mH. The wires' DC resistance is not modelled. Without a 0 Hz point in the .sNp, the equivalent
+  the ground net, by 1 mH, each with 1 mΩ in series (so that a testbench may join pins of one net). The wires' DC
+  resistance is not modelled. Without a 0 Hz point in the .sNp, the equivalent
   circuit's DC is a guess of the fit, and every port gets a 1 uF DC block as well.
 - The export sets each via port's direction (`Z` or `-Z`) so that every via port has its signal metal on the same
   end; the port map records it with each port's net and signal layer. Export again if the port map lacks them.

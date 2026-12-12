@@ -234,7 +234,7 @@ def cmd_status(request, layout, cell):
                      "missing_library": d.missing_library}
                     for d in devices],
         "unknown_devices": [{"cell": name, "count": n} for name, n in unknown],
-        "export_checks": export_checks(layout, cell, stackup, ports, devices, seeds, box),
+        "export_checks": export_checks(layout, cell, stackup, ports, devices, seeds, box, request["gds"]),
     }
 
 
@@ -495,7 +495,7 @@ def cmd_export(request, layout, cell):
     box = None if request.get("whole") else _region_box(request, layout, cell)
     ports = region_ports(layout, cell, stackup, box)
     checks = export_checks(layout, cell, stackup, ports, layout_devices(layout, cell, stackup, technology)[0],
-                           seeds, box)
+                           seeds, box, request["gds"])
     if checks["numbering_error"]:
         raise RequestError(checks["numbering_error"])
     result = export_em(layout, cell, stackup, out, technology, box=box, seeds=seeds, layout_file=request["gds"])

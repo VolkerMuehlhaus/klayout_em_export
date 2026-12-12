@@ -1145,7 +1145,7 @@ class ExportDialog(pya.QDialog):
         clip = None if self.box is None else self.box.to_itype(self.em_layout.dbu)
         devices = find_layout_devices(self.em_layout, self.cell, self.stackup, clip)[0]
         checks = export_checks(self.em_layout, self.cell, self.stackup, ports, devices,
-                               ground_seeds(self.em_layout), self.box)
+                               ground_seeds(self.em_layout), self.box, self.layout_file)
         problems, left_out = checks["problems"], checks["left_out"]
         if not ports:
             self.ports.setText(_marked(WARN, "no ports in the region", "add them with the EM Port tool"))

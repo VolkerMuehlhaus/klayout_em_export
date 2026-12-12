@@ -2,7 +2,8 @@
 at the device's terminals instead (reference plane at the device's pins).
 
 Which cells are devices and where their terminals are is the technology's part (tech/, e.g. tech/ihp_sg13.py);
-the rest is generic. Replace adds, in the layout and tagged (GDS property 202):
+the rest is generic. Replace adds, in the layout and tagged (GDS property 202, and 205 with the device's pcell and
+parameters, see ports.DEVICE_INFO_KEY):
   - one REF_FOR_TRANSISTOR patch under the device's pins (their bounding box + 0.2 um), shared by all its ports.
     Not the cell's bounding box: it includes implant and buried layers, and the boxes of devices placed side by side
     (a cascode) overlap, which would join their patches into one reference;
@@ -12,11 +13,13 @@ The reference plane is at the pins: the export removes the device's own shapes b
 the lowest wiring metal everywhere, and under a pin on a higher metal also its wiring down to that metal (the SG13G2
 npn emitter pin is a Metal2 strip on one Metal1 island per finger, joined by Via1). The device's other metal stays.
 """
+import json
+
 import pya
 
 from .connectivity import wiring
 from .locate import create_layers, free_port_layers, next_port_layer
-from .ports import DEVICE_KEY, PROP_KEY, PortSettings
+from .ports import DEVICE_INFO_KEY, DEVICE_KEY, PROP_KEY, PortSettings, device_info
 from .stackup import find_layer as layer_index, split_key
 from .tech import for_layout
 
@@ -165,8 +168,9 @@ def port_lines(device, terminal):
     return lines
 
 
-def _device_tags(layout, cell):
-    """{device id: {terminal: port number}} of the ports and patches tagged by replace in cell."""
+def _device_tags(layout, cell, described=None):
+    """{device id: {terminal: port number}} of the ports and patches tagged by replace in cell. described (set): gets
+    the ids whose tags carry the device's info (DEVICE_INFO_KEY)."""
     tags = {}
     for li in layout.layer_indexes():
         info = layout.get_info(li)
@@ -180,6 +184,9 @@ def _device_tags(layout, cell):
                     tags.setdefault(parts[1], {})[parts[2]] = info.layer - 200
                 elif len(parts) == 2:
                     tags.setdefault(parts[1], {})
+                if described is not None and len(parts) in (2, 3) and \
+                        device_info(it.shape().property(DEVICE_INFO_KEY)) is not None:
+                    described.add(parts[1])
             it.next()
     return tags
 
@@ -194,11 +201,32 @@ def mark_replaced(layout, cell, devices):
     return devices
 
 
-def orphaned_tags(layout, cell, devices):
+def orphaned_tags(layout, cell, devices, replaced_elsewhere=False):
     """{device id: {terminal: port number}} of tagged ports and patches whose device is not found in cell: the device
-    was moved (its id holds its position) or deleted. Undo Replace removes them, Replace All makes new ones."""
+    was moved (its id holds its position) or deleted. Undo Replace removes them, Replace All makes new ones.
+    replaced_elsewhere: the layout is not a design but made from one, an exported EM model or an assembly of dies
+    (devices_replaced_elsewhere): device ports that carry their device's info are no orphans there."""
     ids = {device.id for device in devices}
-    return {i: ports for i, ports in _device_tags(layout, cell).items() if i not in ids}
+    described = set()
+    tags = _device_tags(layout, cell, described)
+    return {i: ports for i, ports in tags.items()
+            if i not in ids and not (replaced_elsewhere and i in described)}
+
+
+def replaced_elsewhere_tags(layout, cell, devices):
+    """{device id: {terminal: port number}} of the device ports that carry their device's info but whose device is
+    not in cell: in an exported EM model or an assembly of dies, the devices replaced in the design."""
+    ids = {device.id for device in devices}
+    described = set()
+    tags = _device_tags(layout, cell, described)
+    return {i: ports for i, ports in tags.items() if i not in ids and i in described}
+
+
+def info_text(device):
+    """The DEVICE_INFO_KEY value of a device: its pcell and parameters as in the port map, short JSON (GDS property
+    values over 126 characters may be cut by some tools)."""
+    return json.dumps({"pcell": device.pcell, "params": {k: str(v) for k, v in device.params.items()}},
+                      separators=(",", ":"))
 
 
 def ref_patch(device, margin):
@@ -246,15 +274,18 @@ def replace(view, cell, stackup, devices, include_resistors=False):
             if device.replaced or device.problems or (device.is_resistor and not include_resistors):
                 continue
             # properties set at insertion: a set_property after insert can move the shape (crash in KLayout 0.29.4)
+            info = info_text(device)
             cell.shapes(layout.layer(*ref_layer)).insert(
-                ref_patch(device, margin), layout.properties_id([[DEVICE_KEY, f"device:{device.id}"]]))
+                ref_patch(device, margin), layout.properties_id([[DEVICE_KEY, f"device:{device.id}"],
+                                                                 [DEVICE_INFO_KEY, info]]))
             for terminal in sorted(device.terminals):
                 layer = next_port_layer(layout, cell, stackup=stackup)
                 if layer is None:
                     continue
                 settings = PortSettings("Z", names[device.terminals[terminal][0]], REF_NAME)   # from the pin metal
                 properties = layout.properties_id([[PROP_KEY, settings.encode()],
-                                                   [DEVICE_KEY, f"device:{device.id}:{terminal}"]])
+                                                   [DEVICE_KEY, f"device:{device.id}:{terminal}"],
+                                                   [DEVICE_INFO_KEY, info]])
                 for line in port_lines(device, terminal):      # several lines: elements of one port
                     cell.shapes(layout.layer(layer, 0)).insert(line, properties)
                 device.ports[terminal] = layer - 200

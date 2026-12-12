@@ -51,7 +51,9 @@ circuit = spice_wrapper.build(portmap, 15, False, "cascode")
 check(circuit.pins == ["Cas_out", "Cas_in", "Cas_Bias"], f"cascode pins: {circuit.pins}")
 check([(node, n) for node, n, _ in circuit.header] == [("Cas_out", 1), ("Cas_in", 2), ("Cas_Bias", 15)],
       "the header names each pin's port")
-ties = [item[2:4] for item in circuit.items if item[0] == "L"]
+# each DC tie: 1 mH from one pin to a middle node, 1 mOhm from there to the other pin
+resistors = {item[2]: item[3] for item in circuit.items if item[0] == "R" and item[1].startswith("Rdc")}
+ties = [(item[2], resistors.get(item[3])) for item in circuit.items if item[0] == "L"]
 check(("Cas_out", "n11") in ties and ("Cas_in", "n3") in ties and ("n6", "Cas_Bias") in ties,
       f"the DC ties use the pin names: {ties}")
 check(circuit.em_nodes[0] == "Cas_out" and circuit.em_nodes[14] == "Cas_Bias" and circuit.em_nodes[2] == "n3",
