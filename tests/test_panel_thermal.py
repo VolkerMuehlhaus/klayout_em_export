@@ -145,6 +145,49 @@ check(panel.sources_table.rowCount < 5 or "cut by the region" in column(panel.so
       "the EM region box limits the heat sources")
 cell.shapes(mark_layer).clear()
 
+# the die's own layout with the combined stackup of an assembly (die at +1000): the Stackup row names the cause, and
+# the Sources row is not OK while the stackup leaves out the die's metal (klayout_em_export issue 2)
+import re
+with open(STACKUP, encoding="utf-8") as f:
+    shifted = re.sub(r'(<Layer [^>]*?\bLayer=")(\d+)"', lambda m: f'{m.group(1)}{int(m.group(2)) + 1000}"', f.read())
+combined = os.path.join(OUT, "combined_at_1000.xml")
+with open(combined, "w", encoding="utf-8") as f:
+    f.write(shifted)
+ly.add_meta_info(pya.LayoutMetaInfo(META_STACKUP, combined, "", True))
+panel.refresh()
+print("  Stackup :", mark(panel.stackup_step), ascii(panel.stackup_step.summary.text))
+print("  Sources :", mark(panel.sources_step), ascii(panel.sources_step.summary.text))
+check(mark(panel.stackup_step) == "WARN" and "other numbers" in panel.stackup_step.summary.text and
+      "assembly of dies" in panel.stackup_step.summary.text, "combined stackup: the Stackup row names the cause")
+check(mark(panel.sources_step) == "WARN" and "see Stackup" in panel.sources_step.summary.text,
+      "combined stackup: the Sources row warns too")
+ly.add_meta_info(pya.LayoutMetaInfo(META_STACKUP, STACKUP, "", True))
+panel.refresh()
+check(mark(panel.sources_step) != "WARN" or "see Stackup" not in panel.sources_step.summary.text,
+      "the die's own stackup again: no warning from the stackup at the Sources row")
+
+# an assembly layout of chiplet_xml_composer (told by its .lyp): no devices are found in it, and the Sources row says
+# where the dies' heat sources come from
+asm_path = os.path.join(OUT, "assembly.gds")
+asm = pya.Layout()
+asm.create_cell("ASSEMBLY").shapes(asm.layer(1008, 0)).insert(pya.Box(0, 0, 10000, 10000))
+asm.write(asm_path)
+with open(os.path.join(OUT, "assembly.lyp"), "w", encoding="utf-8") as f:
+    f.write('<?xml version="1.0" encoding="utf-8"?>\n<!-- made by chiplet_xml_composer -->\n<layer-properties/>\n')
+asm_view = pya.LayoutView(True)
+asm_cv = asm_view.cellview(asm_view.load_layout(asm_path, "sg13g2", True))
+asm_cv.layout().add_meta_info(pya.LayoutMetaInfo(META_STACKUP, combined, "", True))
+own_view, own_file = EMPanel._view, gui._layout_file
+EMPanel._view = lambda self: (asm_view, asm_view.active_cellview())
+gui._layout_file = lambda layout: asm_path if layout is asm_cv.layout() else own_file(layout)
+panel.refresh()
+print("  assembly:", mark(panel.sources_step), ascii(panel.sources_step.summary.text))
+check(mark(panel.sources_step) == "WARN" and "assembly of dies" in panel.sources_step.summary.text and
+      "own thermal export" in panel.sources_step.summary.toolTip,
+      "assembly layout: the Sources row says that the dies' heat sources come from their own exports")
+EMPanel._view, gui._layout_file = own_view, own_file
+panel.refresh()
+
 panel.mode_bar.setCurrentIndex(0)
 check(settings.get("panel_mode") == "em" and not panel.ground_step.isHidden() and panel.sources_step.isHidden() and
       not panel.em_buttons.isHidden() and panel.thermal_buttons.isHidden(), "back to EM")

@@ -6,6 +6,7 @@ with an integer key, because GDS keeps only integer keys:
   port:dir=X;target=Metal5;z0=50;v=1                 in-plane port (X, Y, -X, -Y)
 Short on purpose: some GDS tools cut property values after 126 characters.
 """
+import json
 import pya
 
 from .export import EM_REGION, marker_box, port_layer_numbers
@@ -272,6 +273,9 @@ def simcfg_ports(ports, numbering=None, directions=None):
 
 
 DEVICE_KEY = 202                    # set by devices.replace on the ports it makes: "device:<id>:<terminal>"
+DEVICE_INFO_KEY = 205               # set by devices.replace next to DEVICE_KEY: the device's pcell and parameters
+                                    # (JSON), so the port map can name the device where it is no longer in the
+                                    # layout: an exported model, an assembly of dies (chiplet_xml_composer)
 
 
 def device_of(port):
@@ -283,13 +287,37 @@ def device_of(port):
     return None
 
 
-def port_map(ports, numbering, devices=(), nets=None, directions=None, technology=None, net_names=None):
+def device_info(value):
+    """{"pcell": ..., "params": {...}} from a DEVICE_INFO_KEY property value, else None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        info = json.loads(value)
+    except ValueError:
+        return None
+    return info if isinstance(info, dict) and info.get("pcell") else None
+
+
+def device_info_of(port):
+    """The device info (DEVICE_INFO_KEY) of a port made by devices.replace, else None."""
+    for shape, _, _ in port.items:
+        info = device_info(shape.property(DEVICE_INFO_KEY))
+        if info is not None:
+            return info
+    return None
+
+
+def port_map(ports, numbering, devices=(), nets=None, directions=None, technology=None, net_names=None, source=None):
     """The port map file's content: per exported port its layout number and layer, and whether it is simulated;
     with devices (devices.Device), also the replaced devices' pcell and parameters, with nets
     (connectivity.port_nets) the net and layer of each port's signal end, for a circuit wrapper, and with
     directions (export_directions) the direction exported for the ports it covers, and with net_names
-    (connectivity.port_net_names) the label of each port's net in the layout, which Create Circuit uses as pin name."""
+    (connectivity.port_net_names) the label of each port's net in the layout, which Create Circuit uses as pin name.
+    A device port whose device is not in the layout (an exported model, an assembly of dies) gets its device's
+    pcell and parameters from its DEVICE_INFO_KEY property. source: the layout it was exported from (thermal.source_record)."""
     rows = []
+    table = {d.id: {"pcell": d.pcell, "params": {k: str(v) for k, v in d.params.items()}}
+             for d in devices if d.replaced}
     numbers = export_port_numbers(numbering)
     for layer, new_layer in sorted(numbering.items(), key=lambda item: item[1]):
         port = ports[layer]
@@ -300,6 +328,10 @@ def port_map(ports, numbering, devices=(), nets=None, directions=None, technolog
         device = device_of(port)
         if device is not None:
             row["device"], row["terminal"] = device
+            if device[0] not in table:
+                info = device_info_of(port)
+                if info is not None:
+                    table[device[0]] = {"pcell": info["pcell"], "params": dict(info.get("params") or {})}
         if nets and layer in nets:
             row["net"], row["ground_net"], row["signal_layer"] = nets[layer]
         if net_names and layer in net_names:
@@ -311,8 +343,9 @@ def port_map(ports, numbering, devices=(), nets=None, directions=None, technolog
                     "device model). direction: as exported, chosen so that every via port has its signal metal "
                     "(signal_layer) on the same end. net_name: the label of the port's net in the layout.",
             "ports": rows,
-            "devices": {d.id: {"pcell": d.pcell, "params": {k: str(v) for k, v in d.params.items()}}
-                        for d in devices if d.replaced}}
+            "devices": table}
     if technology is not None:
         out["technology"] = technology      # the circuit wrapper's device models (tech/<technology>_circuit.py)
+    if source is not None:
+        out["source"] = source              # the layout it was exported from: chiplet_xml_composer checks it
     return out

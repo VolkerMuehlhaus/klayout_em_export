@@ -130,6 +130,20 @@ cmos5l = os.path.join(os.path.dirname(STACKUP), "SG13CMOS5L_200um.xml")
 r = run(command="status", gds=cascode, cell=cell, stackup=cmos5l, pdk=PDK)
 check(r["ok"] and r["metals_not_in_stackup"] == ["Metal5", "TopMetal2"],
       f"cascode with the SG13CMOS5L stackup: {r.get('metals_not_in_stackup')} not in the stackup")
+from klayout_em_export.pipeline import stackup_warning
+check("another technology" in stackup_warning(r["metals_not_in_stackup"], Stackup(cmos5l)),
+      "the panel's text for it: a stackup for another technology")
+# the combined stackup of an assembly (chiplet_xml_composer), whose die is at +1000, with the die's own layout
+import re
+with open(STACKUP, encoding="utf-8") as f:
+    shifted = re.sub(r'(<Layer [^>]*?\bLayer=")(\d+)"', lambda m: f'{m.group(1)}{int(m.group(2)) + 1000}"', f.read())
+combined = out("combined_at_1000.xml")
+with open(combined, "w", encoding="utf-8") as f:
+    f.write(shifted)
+r = run(command="status", gds=cascode, cell=cell, stackup=combined, pdk=PDK)
+text = stackup_warning(r.get("metals_not_in_stackup"), Stackup(combined)) or ""
+check(r["ok"] and "Metal1" in r["metals_not_in_stackup"] and "Metal1 on 1008" in text and "assembly of dies" in text,
+      f"the die's own layout with a combined stackup: the cause is named ({ascii(text)})")
 
 r = run(command="devices", action="unreplace", gds=cascode, cell=cell, stackup=STACKUP, pdk=PDK, output=out("c1.gds"))
 check(r["ok"] and not any(d["replaced"] for d in r["devices"]), f"unreplace: {r.get('removed_shapes')} shape(s)")
@@ -149,7 +163,7 @@ ly = pya.Layout()
 ly.technology_name = "sg13g2"
 ly.read(out("c3.gds"))
 direct = export_em(ly, ly.cell(cell), Stackup(STACKUP), out("cascode_direct_em.gds"), tech.for_layout(ly)[0],
-                   seeds=cli.ground_seeds(ly))
+                   seeds=cli.ground_seeds(ly), layout_file=out("c3.gds"))
 for suffix in ("_portmap.json", ".simcfg"):
     a = json.load(open(out("cascode_cli_em" + suffix)))
     b = json.load(open(out("cascode_direct_em" + suffix)))

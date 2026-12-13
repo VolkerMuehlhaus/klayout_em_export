@@ -297,8 +297,13 @@ bounding box, heat area (µm²), polygon count, `heat_area_from` (`shapes`, `rul
 powers from a circuit simulation) and `lvs_name` (as in the LVS database), plus the `lvsdb` path. Powers live in
 the `.tsimcfg` only; gds2palace's `util_thermal_map` and setupThermal's **Load powers...** set them by name.
 For devices with a footprint (coarse thermal models, below) also `footprint`: `rect_um`, `target_layer`, `from`
-(`shape` or `bbox`), and `cut_by_region: true` only when the region cut it. `MAP_FORMAT` stays 1: the key is
-optional, and readers ignore keys they don't know. gds2palace's
+(`shape` or `bbox`), and `cut_by_region: true` only when the region cut it. `source` (`export_source`): the
+layout file, cell, the file's size, time of change and SHA-256, the region and the plug-in version, so that
+chiplet_xml_composer can tell a stale export (by the hash: a copy or a git checkout changes the time only). `MAP_FORMAT` stays 1: these keys are optional. But one reader refuses
+keys it does not know: gds2palace's `util_thermal_map.place_export`, which moves a die's export into an assembly
+(chiplet_xml_composer) and needs to know for each key what a move does to it (`KEY_KINDS`: marker layer, layer
+name, coordinates, device name, plain). A new key therefore needs its line there first;
+`tests/test_thermal_map_keys.py` checks every key the export writes against that table. gds2palace's
 `doc/file_formats/thermal_model_files.md` describes the map for its readers, and
 `tests/data/thermalmap_footprints.json` is the same file in both repositories (gds2palace's
 `tests/test_sibling_copies.py`).
@@ -349,7 +354,9 @@ The wrapper wires each device terminal straight to its EM pin. This grounds the 
 
 A port measures a voltage difference, so the EM model does not fix a device's absolute DC potential. The ports of
 each net (traced through the vias at the export) are tied together, and to ground on the ground net, by 1 mH:
-a short at DC, open at GHz. The wires' DC resistance is not modelled.
+a short at DC, open at GHz. Each tie has 1 mΩ in series: a testbench that joins two pins of one net (a GSG probe on
+two gap ports) would otherwise put an ideal inductor across one node, and the operating point is singular. The
+wires' DC resistance is not modelled.
 
 Rejected or kept only as documented variants: ideal transformers for floating references (hard to read), REF
 patches tied to ground in the EM model (dropped), patches on the EPI (`doc/test_cascode_epi_tie`: no ties needed,

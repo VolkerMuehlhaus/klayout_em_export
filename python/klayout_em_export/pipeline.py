@@ -5,6 +5,7 @@ Nothing here reads or writes the settings file (~/.klayout_em_export.json) or th
 passes the stackup, the ground marks (seeds) and the technology."""
 import json
 import os
+import re
 
 from .connectivity import check_ground, net_labels, port_net_names, port_nets
 from .devices import device_shapes, find_devices, mark_replaced, orphaned_tags, unconnected_terminals
@@ -12,7 +13,7 @@ from .boundary import port_wall_sides
 from .export import EM_REGION, export_flat   # noqa: F401  (EM_REGION is this module's public name for it)
 from .ports import (check_ports, collect_ports, export_directions, export_numbering, export_port_numbers,
                     is_complete, port_map, ports_of, simcfg_ports)
-from .simcfg import em_export_purposes, write_simcfg
+from .simcfg import em_export_purposes, own_setup_files, write_simcfg
 
 # persisted layout meta info, saved with the layout (gui.py also mirrors it into the settings file)
 META_STACKUP = "klayout_em_export.stackup"
@@ -60,10 +61,23 @@ def metals_not_in_stackup(layout, cell, stackup, technology):
     return missing
 
 
-def stackup_warning(missing):
-    """The text for metals_not_in_stackup's result, or None."""
+def stackup_warning(missing, stackup=None):
+    """The text for metals_not_in_stackup's result, or None. With the stackup: if it has these metals under their name
+    (or the name with _2, _3, ...) on other numbers, it is the combined stackup of an assembly of dies, made by
+    chiplet_xml_composer, and the layout one of the dies: the text says so and what to do."""
     if not missing:
         return None
+    moved = []
+    for name in missing:
+        layer = None if stackup is None else next(
+            (l for l in stackup.layers if l.name == name or re.fullmatch(re.escape(name) + r"_\d+", l.name or "")), None)
+        if layer is not None:
+            moved.append(f"{layer.name} on {layer.layer}")
+    if moved:
+        return (f"{', '.join(missing)} drawn in the layout, but this stackup has them on other numbers "
+                f"({', '.join(moved[:2])}): the combined stackup of an assembly of dies, which only the assembly layout "
+                "fits. For this die's own layout, choose its own stackup; for the assembly, open the layout saved with "
+                "this stackup")
     return (f"{', '.join(missing)} drawn in the layout but not in this stackup (a stackup for another technology?): "
             "left out of the model")
 
@@ -76,9 +90,18 @@ def region_ports(layout, cell, stackup, box=None, selection=None):
     return collect_ports(layout, cell, _clip(layout, box), stackup=stackup)
 
 
-def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None):
+def devices_replaced_elsewhere(layout_file):
+    """Whether the layout of layout_file is made from designs, so that its device ports have no devices in it: an
+    exported EM model (a setupEM / setupThermal file of its own names it) or an assembly of dies (chiplet_xml_composer
+    wrote its layer names next to it; each die's devices were replaced in the die's own layout)."""
+    from .layernames import layer_file
+    return bool(layout_file) and (bool(own_setup_files(layout_file)) or layer_file(layout_file) is not None)
+
+
+def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, layout_file=None):
     """What the export dialog reports before the export, as data:
-    problems: port problems, shorts, unconnected device terminals, orphaned device ports (texts);
+    problems: port problems, shorts, unconnected device terminals, orphaned device ports (texts; not the ports of
+    devices replaced in the designs a layout_file is made from, see devices_replaced_elsewhere);
     left_out: layout port numbers without complete settings (exported as shapes, not in the .simcfg);
     renumbered: [(exported number, layout number)] if the export renumbers, else [];
     numbering_error: why the export is not possible (too many ports), else None."""
@@ -88,7 +111,8 @@ def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None):
     problems += [f"{t} of {d.pcell} {d.id.split('@')[0]} is not connected to any wiring"
                  for d, t in unconnected_terminals(layout, devices, check)]
     problems += [f"ports of {i.split('@')[0]}: that device is no longer there (moved or deleted); Undo Replace, "
-                 "then Replace All" for i in sorted(orphaned_tags(layout, cell, devices))]
+                 "then Replace All" for i in sorted(orphaned_tags(layout, cell, devices,
+                                                                  devices_replaced_elsewhere(layout_file)))]
     result = {"problems": problems, "left_out": [ports[layer].number for layer in sorted(ports)
                                                  if not is_complete(ports[layer])],
               "renumbered": [], "numbering_error": None}
@@ -144,8 +168,11 @@ def export_em(layout, cell, stackup, gds_path, technology, box=None, selection=N
     walls = port_wall_sides(ports, region)
     kept = write_simcfg(base + ".simcfg", gds_path, stackup.path, result.cellname, ports=port_list, purpose=purposes,
                         port_walls=walls)
+    from .thermal import export_source      # not at the top: thermal imports this module
     with open(base + "_portmap.json", "w") as f:
-        json.dump(port_map(ports, numbering, devices, nets, directions, technology.NAME, net_names), f, indent=2)
+        json.dump(port_map(ports, numbering, devices, nets, directions, technology.NAME, net_names,
+                           export_source(layout_file, cell, region.to_dtype(layout.dbu) if box is not None or
+                                         selection is not None else None)), f, indent=2)
     return {"gds": gds_path, "simcfg": base + ".simcfg", "portmap": base + "_portmap.json",
             "cellname": result.cellname, "ports": len(ports), "simcfg_ports": len(port_list),
             "kept_settings": kept, "port_list": port_list, "purposes": list(purposes), "report": result.report(),

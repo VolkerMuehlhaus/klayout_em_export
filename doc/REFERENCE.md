@@ -285,7 +285,8 @@ hidden; device replacement is not needed for it). The export writes:
   names the datatypes the thermal export always keeps (`THERMAL_PURPOSES`, IHP: 0 and 20), together with those of
   the setupThermal files;
 - `<name>.tsimcfg` for setupThermal (all powers 0 W until set) and `<name>_thermalmap.json`, which says which
-  device each heat source layer belongs to. For each npn it also gives a footprint (`footprint`), the rectangle
+  device each heat source layer belongs to, and which layout it was exported from (`source`: the file, its cell,
+  size, time and SHA-256, the region; chiplet_xml_composer checks it before it merges the exports of an assembly's dies). For each npn it also gives a footprint (`footprint`), the rectangle
   that replaces the device's heat shapes in a coarse thermal model of a large region (gds2palace's
   `device_heat_sources = 'coarse'`): the `TRANS` rectangle the PDK draws around the transistor, on `Activ`, or,
   without `TRANS`, the heat area's bounding box grown to at least 5 µm. The GDS and the `.tsimcfg` are the same
@@ -398,7 +399,8 @@ N-port), and VACASK cannot yet (Touchstone import is planned).
   10 GHz, 0.4 dB at 200 GHz, than with the patches floating.
 - DC: a port measures a voltage difference, so the EM model does not fix a device's absolute potential. The ports of
   each net (from the port map, traced through the layout's vias at the export) are tied together, and to ground on
-  the ground net, by 1 mH. The wires' DC resistance is not modelled. Without a 0 Hz point in the .sNp, the equivalent
+  the ground net, by 1 mH, each with 1 mΩ in series (so that a testbench may join pins of one net). The wires' DC
+  resistance is not modelled. Without a 0 Hz point in the .sNp, the equivalent
   circuit's DC is a guess of the fit, and every port gets a 1 uF DC block as well.
 - The export sets each via port's direction (`Z` or `-Z`) so that every via port has its signal metal on the same
   end; the port map records it with each port's net and signal layer. Export again if the port map lacks them.

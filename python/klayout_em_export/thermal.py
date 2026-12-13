@@ -33,6 +33,7 @@ belongs to, for the powers from a circuit simulation and the temperatures back. 
 source gets the name of its schematic instance (lvs.py). An export again keeps setupThermal's own settings, the
 boundaries, and the power and instance name of every device that is still in the region.
 """
+import hashlib
 import json
 import os
 
@@ -62,7 +63,9 @@ MAP_NOTE = ("layer = marker layer of the heat source in the exported GDS and the
             "(other devices, or a stackup without a contact layer). footprint (only devices with one) = the rectangle that replaces the heat shapes in a coarse "
             "thermal model: rect_um in the exported GDS's coordinates, target_layer, from: shape (a shape the PDK "
             "draws, for IHP TRANS) or bbox (the heat shapes' bounding box grown to a minimum size); cut_by_region "
-            "only when the region cut it (no coarse model for that device).")
+            "only when the region cut it (no coarse model for that device). "
+            "source = the layout this was exported from (file, cell, its size, time of change in seconds since "
+            "1970 and SHA-256 when exported, the region in um or null for the whole cell, the plug-in version).")
 
 
 def _stackup_numbers(stackup):
@@ -360,12 +363,35 @@ def write_tsimcfg(path, gds_file, stackup_file, cellname, sources, previous_cfg=
         json.dump(data, f, indent=4)
 
 
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def export_source(layout_file, cell, box):
+    """The map's "source": the layout the export was made from, so that a later step (chiplet_xml_composer, which
+    merges the thermal exports of an assembly's dies) can tell whether the export is still current. layout_file is
+    None for a layout that was never saved; size, time and SHA-256 are those of the file when exported. The SHA-256
+    still matches after a copy or a git checkout, which give the file a new time."""
+    from . import __version__
+    path = os.path.abspath(layout_file).replace("\\", "/") if layout_file else None
+    stat = os.stat(layout_file) if layout_file and os.path.isfile(layout_file) else None
+    return {"layout": path, "cell": cell.name, "size_bytes": stat.st_size if stat else None,
+            "modified": round(stat.st_mtime, 3) if stat else None,
+            "sha256": _sha256(layout_file) if stat else None,
+            "region_um": [round(v, 4) for v in (box.left, box.bottom, box.right, box.top)] if box is not None else None,
+            "plugin_version": __version__}
+
+
 def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=None, layout_file=None,
                    resistors=True):
     """Export the region (box, a DBox in µm, else the whole cell) to gds_path, with <name>.tsimcfg and
     <name>_thermalmap.json next to it. lvsdb: an LVS database of the layout, for the schematic instance names (lvs.py);
     without it, the names of an earlier export are kept. layout_file: the layout's file, for its own setupThermal file
-    (user_markers). resistors=False: no heat sources for resistors (see the module doc). The user's own thermal
+    (user_markers) and the map's "source" (export_source). resistors=False: no heat sources for resistors (see the module doc). The user's own thermal
     markers stay on their layers, with their rows. Returns a dict: gds, tsimcfg,
     thermalmap, cellname, sources (count), bounding_box (device ids with their bounding box as heat area), from_rule
     (device ids without PDK heat shapes, whose heat area comes from the PDK's rule), cut (device ids partly outside
@@ -453,6 +479,7 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
                    "user_markers": sorted(markers), "sources": rows}
     if not resistors:
         thermal_map["resistors"] = False
+    thermal_map["source"] = export_source(layout_file, cell, box)
     with open(base + "_thermalmap.json", "w") as f:
         json.dump(thermal_map, f, indent=2)
     return {"gds": gds_path, "tsimcfg": base + ".tsimcfg", "thermalmap": base + "_thermalmap.json",
