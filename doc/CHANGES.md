@@ -15,7 +15,7 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
-## 0.9.0 (not released yet)
+## 0.9.0 (13 December 2026)
 
 ### New
 
