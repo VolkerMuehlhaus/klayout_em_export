@@ -69,7 +69,7 @@ today there is one for the IHP SG13 PDKs. Other layouts get the generic module: 
 ### Palace or openEMS?
 
 Both get the same export. For Palace, open it in setupEM. For openEMS, write the gds2openEMS model script yourself:
-it reads the exported layout, and the `.simcfg` lists each port's layers and direction (user's guide, chapter 11).
+it reads the exported layout, and the `.simcfg` lists each port's layers and direction (user's guide, [openEMS instead of Palace](userguide/klayout_em_export_userguide.md#openems-instead-of-palace)).
 Two things differ:
 
 - **The stackup:** choose one made for the simulator, from gds2palace for Palace, from gds2openEMS for openEMS. They

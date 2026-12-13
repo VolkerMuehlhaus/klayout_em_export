@@ -23,13 +23,14 @@ left edge, and two RF pads, Cas_in at the bottom and Cas_out at the top.
 Open it in KLayout and follow the guide. In short:
 
 1. **Stackup** in the EM panel: `SG13G2_FEM_200um.xml`.
-2. **Ports** at the two pads with the EM Port tool (chapter 6).
-3. **Ground**: check that the ground plane is one net (chapter 7).
+2. **Ports** at the two pads with the EM Port tool ([Ports](../doc/userguide/klayout_em_export_userguide.md#ports)).
+3. **Ground**: check that the ground plane is one net ([Checks](../doc/userguide/klayout_em_export_userguide.md#checks-ground-and-short-circuits)).
 4. **Region**: an EM region box around the core; Create Proposed Ports adds the port where it cuts the bias wire
-   (chapter 8).
+   ([Choosing the region](../doc/userguide/klayout_em_export_userguide.md#choosing-the-region-to-simulate)).
 5. **Devices**: Replace All replaces the two transistors and the three resistors by ports at their pins
-   (chapter 9).
-6. **Export for EM...** writes the layout, the settings file and the port map, and opens setupEM (chapters 10, 11).
+   ([Transistors and resistors](../doc/userguide/klayout_em_export_userguide.md#transistors-and-resistors)).
+6. **Export for EM...** writes the layout, the settings file and the port map, and opens setupEM ([Export for EM](../doc/userguide/klayout_em_export_userguide.md#export-for-em),
+   [setupEM and the Palace run](../doc/userguide/klayout_em_export_userguide.md#setupem-and-the-palace-run)).
 
 When every step has its green check, the layout is ready for the export:
 
@@ -81,7 +82,7 @@ in that folder), press **Netlist** and **Simulate**, then "load the results":
 
 The two files fit only an export whose ports are numbered as in the guide; after other changes, use your own export
 and result. With the bias of the guide (Vcc = 2.5 V, Vb = 0.9 V, Cas_Bias = 1.9 V), the circuit gives this gain and
-match (chapter 13 of the guide):
+match ([The cascode example: results](../doc/userguide/klayout_em_export_userguide.md#the-cascode-example-results) in the guide):
 
 ![Gain and match of the cascode](../doc/userguide/images/14_amplifier.png)
 
@@ -141,8 +142,8 @@ outlined in green:
 
    ![setupEM: the pieces p1 and p2 and the full check model](split_region/images/setupem_pieces.png)
 
-This needs gds2palace 0.10.1 and setupEM 0.18.1 or newer. Where to cut and where not: "Splitting the region into
-pieces" in chapter 8 of the user's guide.
+This needs gds2palace 0.10.1 and setupEM 0.18.1 or newer. Where to cut and where not: [Splitting the region into
+pieces](../doc/userguide/klayout_em_export_userguide.md#splitting-the-region-into-pieces) in the user's guide.
 
 ### Reference results
 
