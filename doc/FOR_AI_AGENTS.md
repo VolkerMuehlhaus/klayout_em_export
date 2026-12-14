@@ -150,8 +150,7 @@ from setupEM.script_writer import em_script_text, ports_from_struct
 
 with open("core_em.simcfg") as f:
     simcfg = json.load(f)
-values = {"variable_overrides": {}, "preprocess_gds": True, "merge_polygon_size": 2.0,    # setupEM's defaults
-          **simcfg["saved_values"],
+values = {**simcfg["saved_values"],
           "fstart": 0, "fstop": 110, "fstep": 1,   # in GHz: the designer's frequency range
           "refined_cellsize": 1,                   # from suggest_mesh_size
           "margin": 50, "order": 2, "no_gui": True}
@@ -160,13 +159,12 @@ with open("core_model.py", "w") as f:
 ```
 
 - Frequencies are in GHz in `saved_values`; the script gets Hz.
-- The three keys with setupEM's defaults are needed up to setupEM 0.25.0: without them the script stops with a
-  `KeyError`, and `check_model_script` doesn't report that. A newer setupEM sets them itself.
 - Other settings (`conductor_model`, ...) go into `values` under their gds2palace name.
 - Then follow the MCP workflow: `check_model_script`, `check_repeated_patterns`, `generate_model`. `check_ports` takes
   the `.simcfg`'s port list as it is (`ports_list`), with the EM layout, the stackup and the cell.
 - `elmer_mode=True` writes an Elmer FEM model script instead of a Palace one.
-- `setupEM` must be installed in the Python that runs this. It is installed wherever the designer uses setupEM.
+- `setupEM` 0.26.0 or newer must be installed in the Python that runs this (`pip install --upgrade setupEM`). With an
+  older one the script stops with a `KeyError` for `preprocess_gds`, `variable_overrides` or `merge_polygon_size`.
 
 For Create Circuit, start the sweep at 0 Hz (`settings['fstart'] = 0`): gds2palace then writes `<model>_dc.sNp`
 with a 0 Hz point, which the circuit needs for its DC operating point.
@@ -233,8 +231,7 @@ with open("core_th.tsimcfg") as f:
 for row in tsimcfg["thermal"]:
     if row["type"] == "constanttemp":
         row["target_layername"] = "BACKSIDEGND"        # the designer's heat sink
-values = {"variable_overrides": {}, "preprocess_gds": True, "merge_polygon_size": 2.0,    # setupEM's defaults
-          **tsimcfg["saved_values"],
+values = {**tsimcfg["saved_values"],
           "refined_cellsize": 1, "margin": 50, "no_gui": True}   # the designer's mesh
 with open("core_th_model.py", "w") as f:
     f.write(thermal_script_text(values, thermal_objects_from_struct(tsimcfg["thermal"])))
