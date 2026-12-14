@@ -179,7 +179,7 @@ the bottom and top, the bias resistors are at the left edge, and a large ground 
 | KLayout 0.29 or newer | the layout editor the plug-in runs in | [klayout.de](https://www.klayout.de) |
 | IHP SG13G2 PDK for KLayout | recognises your transistors and resistors (PDK cells) | [IHP-Open-PDK](https://github.com/IHP-GmbH/IHP-Open-PDK), KLayout setup as described there |
 | the plug-in | this guide | KLayout's package manager (below) |
-| a Python environment with setupEM | setupEM, gds2palace, snp2le | `pip install setupEM snp2le` (setupEM installs gds2palace) |
+| a Python environment with setupEM | setupEM 0.18.4 or newer, gds2palace 0.13.0 or newer, snp2le 0.2.0 or newer | `pip install --upgrade setupEM gds2palace snp2le` |
 | Palace | the EM simulator, on Linux | see the gds2palace documentation |
 | a circuit simulator | ngspice, VACASK, Xyce or Spectre | ngspice, VACASK and Xyce come with the IHP PDK models, e.g. in the IIC-OSIC-TOOLS image |
 
@@ -842,11 +842,10 @@ example, 1.74 dB instead of 1.81 dB at 10 GHz in ngspice. snp2le adds this noise
 strictly passive. When it cannot, the circuit is written without it, and a note in its header and in the result says
 so.
 
-**Xyce needs a recent snp2le.** Xyce has no noiseless resistor, which the equivalent circuit needs. snp2le's Xyce
-format, newer than snp2le 0.1.20 on PyPI, writes those resistors as noiseless conductances instead. With an older
-snp2le the circuit still works for DC, AC, transient and harmonic balance, but its noise results are wrong (the note
-in its header says so): install snp2le from its [GitHub repository](https://github.com/iic-jku/snp2le) until the
-next release.
+**Xyce needs snp2le 0.2.0 or newer.** Xyce has no noiseless resistor, which the equivalent circuit needs. snp2le's
+Xyce format, from snp2le 0.2.0 on, writes those resistors as noiseless conductances instead. With an older snp2le the
+circuit still works for DC, AC, transient and harmonic balance, but its noise results are wrong (the note in its
+header says so): update it with `pip install --upgrade snp2le`.
 
 ## The cascode example: results
 
@@ -883,7 +882,7 @@ ground, which adds a few fF. In the cascode that lowers S21 by 0.06 dB at 10 GHz
 > neighbours, not the wiring that carries heat away, not the substrate and package below. A thermal simulation of
 > the layout includes all of that.
 
-This flow is experimental. It needs setupEM 0.17 or newer, which installs gds2palace 0.9.4 or newer.
+This flow is experimental. It needs gds2palace 0.13.0 or newer and setupEM 0.18.4 or newer, as the EM flow.
 
 ### The thermal flow
 
@@ -1332,7 +1331,9 @@ shows orange and says so.
 > die's own layout, and they travel with the die into the assembly.
 
 Both flows work the same way: the die's own export, made in the die's own layout, is the die's input in the composer.
-The composer places it in the assembly.
+The composer places it in the assembly. You need
+[chiplet_xml_composer](https://github.com/volkermuehlhaus-claude/chiplet_xml_composer) from GitHub (it is not on
+PyPI), with gds2palace 0.16.0 or newer and setupEM 0.25.0 or newer.
 
 ### Devices of dies in an assembly
 
