@@ -90,6 +90,15 @@ check(swapped[1] == settings[2] and swapped[2] == settings[1] and swapped[4] == 
 r = run(command="renumber_port", gds=out("octa_removed.gds"), port=9, to=1, output=out("octa_x.gds"))
 check(not r["ok"] and "no port 9" in r["error"], f"renumber_port of a missing port: {r.get('error')}")
 
+# a command that does not read the stackup still stores the one given in the layout it writes
+r = run(command="status", gds=octa)
+check(not r["ok"] and "no stackup" in r["error"], f"the original layout has no stackup: {r.get('error')}")
+run(command="set_region", gds=octa, stackup=STACKUP, box=[20, -60, 70, 60], output=out("octa_region_stackup.gds"))
+r = run(command="status", gds=out("octa_region_stackup.gds"))
+check(r["ok"] and r["stackup"] == STACKUP, f"set_region stores the stackup given: {r.get('stackup', r.get('error'))}")
+r = run(command="set_region", gds=octa, stackup=out("missing.xml"), box=[20, -60, 70, 60], output=out("x.gds"))
+check(not r["ok"] and "stackup not found" in r["error"], f"set_region with a missing stackup: {r.get('error')}")
+
 r = run(command="set_region", gds=out("octa_removed.gds"), box=[20, -60, 70, 60], output=out("octa_region.gds"))
 r = run(command="status", gds=out("octa_region.gds"))
 check(r["region"] == [20.0, -60.0, 70.0, 60.0], f"set_region: {r['region']}")

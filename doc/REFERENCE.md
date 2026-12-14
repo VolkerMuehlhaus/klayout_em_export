@@ -437,6 +437,7 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 | `mark_ground` | Ground marks: `points` [[metal, x, y], ...]; `clear: true` removes the earlier ones. |
 | `devices` | `action`: `list`, `replace` (`resistors`, default true) or `unreplace`. |
 | `export` | The EM layout `out` (.gds) with its .simcfg and port map, from `box`, else the EM region, else the whole cell (`whole: true` ignores the region). Same result as the export dialog. A split region (several boxes, no `box`): Export All, the whole region and every piece in `<out>_pieces/`; returns the pieces section (`set`) and the warnings. |
+| `export_thermal` | The thermal export (see [Thermal export](#thermal-export-setupthermal)) to `out` (.gds), with the `.tsimcfg` and the thermal map, from `box`, else the EM region, else the whole cell. `lvsdb` for the schematic instance names, `resistors`: false to leave the resistors out as heat sources. |
 
 Every command takes `gds`, `cell` (needed when the file has several top cells), `stackup` (default: the layout's
 own), `technology` (default: from the layout) and `pdk`. The layout gets a KLayout technology (`sg13g2`, or

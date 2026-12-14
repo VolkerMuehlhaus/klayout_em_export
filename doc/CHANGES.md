@@ -15,6 +15,21 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
+## Unreleased
+
+### New
+
+**Notes for AI agents.**  
+[FOR_AI_AGENTS.md](FOR_AI_AGENTS.md) is for an AI assistant that helps you use the plug-in: the headless interface
+step by step, what to ask you first, and which tools take the export on to Palace (setupEM or the gds2palace MCP
+server), back to the circuit and to the thermal model.
+
+### Fixes
+
+- Headless interface: `set_region`, `split_region`, `remove_port` and the other commands that don't read the
+  stackup now store the one given in the layout they write. The next command on that layout failed with "no
+  stackup".
+
 ## 0.9.0 (13 December 2026)
 
 ### New

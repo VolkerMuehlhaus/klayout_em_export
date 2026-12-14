@@ -131,6 +131,10 @@ def save(request, layout, result):
                            "'overwrite': true)")
     if os.path.abspath(out) == os.path.abspath(request["gds"]) and not request.get("overwrite"):
         raise RequestError("'output' is the input layout: set 'overwrite': true to replace it")
+    if request.get("stackup"):      # also for the commands that don't read it (set_region, split_region, ...)
+        if not os.path.isfile(request["stackup"]):
+            raise RequestError(f"stackup not found: {request['stackup']}")
+        layout.add_meta_info(pya.LayoutMetaInfo(META_STACKUP, request["stackup"], "stackup for EM export", True))
     layout.write(out)
     result["output"] = out
     return result

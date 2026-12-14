@@ -84,6 +84,8 @@ Open the cascode `examples/cascode/cascode.gds` and go through the panel from to
 - [Reference](doc/REFERENCE.md): every panel step, menu item and rule; the circuit wrapper; the headless JSON interface.
 - [Cascode test report](doc/test_cascode_wrapper/README.md): from layout to circuit, with results.
 - [Architecture](doc/ARCHITECTURE.md): modules, data formats and design decisions.
+- [Notes for AI agents](doc/FOR_AI_AGENTS.md): for an AI assistant that helps you use the plug-in: the headless
+  interface, and which tools take the export on to Palace, back to the circuit and to the thermal model.
 - [AGENTS.md](AGENTS.md): working rules, tests and KLayout pitfalls for development.
 - [Which tool for what](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/doc/toolchain_overview.md):
   the other tools around this plug-in, from setupEM and the solver workflows to result plots and circuit models.
