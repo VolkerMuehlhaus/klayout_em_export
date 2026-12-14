@@ -24,13 +24,11 @@ gds2palace or gds2openEMS stackup; device recognition needs a [technology module
 
 | To use | You need |
 | --- | --- |
-| EM export, device replacement, Create Circuit | gds2palace 0.9.3 or newer, setupEM 0.16 or newer (both on PyPI), snp2le |
+| EM export, device replacement, port walls, split regions, Create Circuit | gds2palace 0.13.0 or newer, setupEM 0.18.4 or newer, snp2le 0.2.0 or newer (all on PyPI) |
 | openEMS models | gds2openEMS, with an openEMS stackup; the model script is written by hand from the export |
-| Thermal (experimental) | gds2palace 0.9.4 or newer, setupEM 0.17 or newer (both on PyPI); gds2palace 0.10.0 for the stackups with heat target layers, 0.13.0 for the resistors' polysilicon heads |
-| Export again into a setupEM that is already open | Unreleased: branch `klayout-handover` of [setupEM](https://github.com/volkermuehlhaus-claude/setupEM/tree/klayout-handover) |
-| Port walls, split regions (pieces) | gds2palace 0.10.1 or newer, setupEM 0.18.1 or newer (both on PyPI) |
-| Ctrl+S in setupEM saving into the export's `.simcfg` (Open in setupEM) | setupEM 0.18.4 or newer |
-| Create Circuit for Xyce with valid noise results | snp2le with its Xyce format, newer than snp2le 0.1.20 on PyPI: from [GitHub](https://github.com/iic-jku/snp2le) until its next release |
+| Thermal (experimental) | gds2palace 0.13.0 or newer, setupEM 0.18.4 or newer (both on PyPI); a stackup from gds2palace 0.13.2 or newer for the npn emitter contact |
+| Dies in an assembly | [chiplet_xml_composer](https://github.com/volkermuehlhaus-claude/chiplet_xml_composer) (from GitHub, not on PyPI), with gds2palace 0.16.0 or newer and setupEM 0.25.0 or newer |
+| Model scripts from setupEM's script writer ([Notes for AI agents](doc/FOR_AI_AGENTS.md)) | setupEM 0.26.0 or newer |
 
 ## Install
 

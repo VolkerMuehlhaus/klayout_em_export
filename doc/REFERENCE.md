@@ -254,9 +254,9 @@ when the layout is closed without saving. If `setupEM` is not on the `PATH` that
 
 ## Thermal export (setupThermal)
 
-Experimental: it needs gds2palace 0.9.4 and setupEM 0.17 or newer (gds2palace 0.10.0 for the stackups with the heat
-target layers `HEAT_TRANSISTOR` and `HEAT_RESISTOR`; without them every heat source sits in Activ and the devices
-come out too cool), and resistor temperatures are not validated yet.
+Experimental: it needs gds2palace 0.13.0 and setupEM 0.18.4 or newer, and a stackup with the heat target layers
+`HEAT_TRANSISTOR` and `HEAT_RESISTOR` (without them every heat source sits in Activ and the devices come out too
+cool). Resistor temperatures are not validated yet.
 
 **EM > Thermal > Export for Thermal...** exports the same region as a model for setupThermal / gds2palace's
 Elmer thermal mode. In the EM panel, switch to the **Thermal** tab at the top: it shows the heat sources of the
@@ -348,7 +348,7 @@ N-port), and VACASK cannot yet (Touchstone import is planned).
   to the 0 Hz point), with the EM structure's thermal noise (snp2le `--thermal-noise`, kT(I - S S^H) at its ports;
   the wrapper's `--no-thermal-noise` leaves it out). If snp2le cannot add it (the fit not strictly passive), the
   model is made without it and the netlist header notes that.
-- Xyce: snp2le's Xyce format (`--format xyce`, newer than snp2le 0.1.20 on PyPI, found through `snp2le convert
+- Xyce: snp2le's Xyce format (`--format xyce`, snp2le 0.2.0 or newer, found through `snp2le convert
   --help`). An older snp2le gives its ngspice format with `noisy=0` removed: then the fit's resistors add noise that
   is not the structure's, and the header notes that noise results are not valid.
 - Derived metals: a derived conductor or via of the stackup (`<DerivedLayers>`, e.g. Metal1 = 8/0 NOT 8/24) is
