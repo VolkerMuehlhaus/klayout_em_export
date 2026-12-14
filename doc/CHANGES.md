@@ -2,6 +2,7 @@
 
 ## Highlights
 
+- Notes for AI agents that help you use the plug-in (0.9.1)
 - Assemblies of dies: device ports and heat sources from each die's own export (0.9.0)
 - Assemblies of dies: nets through the bumps, layer names and stackup loaded with the layout (0.8.0)
 - npn emitter windows on Cont: no extra stackup layer for the thermal export (0.7.0)
@@ -15,14 +16,22 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
-## Unreleased
+## 0.9.1 (14 December 2026)
 
 ### New
 
 **Notes for AI agents.**  
 [FOR_AI_AGENTS.md](FOR_AI_AGENTS.md) is for an AI assistant that helps you use the plug-in: the headless interface
-step by step, what to ask you first, and which tools take the export on to Palace (setupEM or the gds2palace MCP
-server), back to the circuit and to the thermal model.
+step by step, what to ask you first, and which tools take the export on to Palace (setupEM, or setupEM's script
+writer and the gds2palace MCP server), back to the circuit and to the thermal model. The script writer route needs
+setupEM 0.26.0 or newer.
+
+### Changed
+
+**User's guide: clearer structure.**  
+25 chapters in five parts: getting started, the EM flow step by step, thermal, special topics, reference. The
+contents is a numbered list, and references to other chapters are links by name. Troubleshooting is sorted by
+area. The PDF again has the figure sizes and chapter page breaks that the 0.9.0 PDF lost.
 
 ### Fixes
 
