@@ -1,6 +1,7 @@
 # AGENTS.md
 
-Rules for AI agents developing klayout_em_export. Read [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md) first: module map,
+Rules for AI agents developing klayout_em_export. An agent that helps a designer use the plug-in reads
+[doc/FOR_AI_AGENTS.md](doc/FOR_AI_AGENTS.md) instead. Read [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md) first: module map,
 data formats, and the design decisions with their reasons. The user-facing behaviour is in
 [doc/REFERENCE.md](doc/REFERENCE.md) and the [user's guide](doc/userguide/klayout_em_export_userguide.md).
 
