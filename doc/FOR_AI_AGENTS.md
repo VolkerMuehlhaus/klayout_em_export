@@ -28,11 +28,11 @@ to place, the [gds2palace MCP server](https://github.com/VolkerMuehlhaus/gds2pal
 | --- | --- | --- |
 | Ports, region, devices, export | klayout_em_export: the EM panel in KLayout, or `tools/em_cli.py` (headless) | layout `.gds` → EM layout `<name>.gds`, `<name>.simcfg`, `<name>_portmap.json` |
 | Model and Palace run, set up by the designer | setupEM (GUI) | `.simcfg` → model script, Palace run, `.sNp` |
-| Model and Palace run, set up by the agent | [gds2palace MCP server](https://github.com/VolkerMuehlhaus/gds2palace_mcp) | EM layout + `.simcfg` → model script, Palace run, `.sNp` |
+| Model and Palace run, set up by the agent | setupEM's script writer (`setupEM.script_writer`, no window), then the [gds2palace MCP server](https://github.com/VolkerMuehlhaus/gds2palace_mcp) | `.simcfg` → model script; MCP: check, mesh, Palace run, `.sNp` |
 | openEMS model | gds2openEMS model script, written by hand | EM layout + `.simcfg` ports → `.sNp` |
 | Back to the circuit, with devices | Create Circuit (EM menu), or `tools/spice_wrapper.py` with [snp2le](https://github.com/iic-jku/snp2le) | port map + `<model>_dc.sNp` → `.cir`, xschem symbol and testbench |
 | Equivalent circuit of a passive | gds2palace MCP `fit_equivalent_circuit` | `.sNp` → `.cir` |
-| Thermal model | setupThermal (GUI) with Elmer | `<name>.tsimcfg` + `<name>_thermalmap.json` → device temperatures |
+| Thermal model | setupThermal (GUI), or setupEM's script writer, with Elmer | `<name>.tsimcfg` + `<name>_thermalmap.json` + powers → device temperatures |
 
 An overview of all tools: [Which tool for what](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/blob/main/doc/toolchain_overview.md).
 
@@ -140,22 +140,39 @@ layout, never in the `.simcfg`.
 goes this way: setupEM simulates the pieces and joins their results.
 
 **You write the model script with the gds2palace MCP.** Read its guide first (resource `gds2palace://agents-guide`)
-and follow its workflow from "write the model script" on. From the `.simcfg`:
+and follow its workflow. Don't map the `.simcfg` to a script by hand: setupEM's script writer does it, without Qt,
+just like setupEM's Create Model does. The export doesn't hold everything a script needs, so add the rest to
+`saved_values`:
 
-- `saved_values`: `GdsFile`, `SubstrateFile` and `cellname` give `gds_filename`, `XML_filename` and `cellname`;
-  `purpose` gives `purposelist`. Every other key is a `settings[...]` entry of the same name (port walls:
-  `boundary`, `margin`, `air_around`, `reference_plane_shift`, `port_wall_extension`). Frequencies are in GHz in the
-  file and in Hz in the script.
-- `ports`: each entry becomes one `simulation_setup.simulation_port(...)` with the same keys (`portnumber`,
-  `source_layernum`, `from_layername`, `to_layername`, `target_layername`, `direction`, `port_Z0`, `voltage`).
-- `check_ports` takes the `.simcfg`'s port list as it is (`ports_list`), with the EM layout, the stackup and the
-  cell. Run it before you write the script.
+```python
+import json
+from setupEM.script_writer import em_script_text, ports_from_struct
+
+with open("core_em.simcfg") as f:
+    simcfg = json.load(f)
+values = {"variable_overrides": {}, "preprocess_gds": False, "merge_polygon_size": 0.5,   # setupEM's defaults
+          **simcfg["saved_values"],
+          "fstart": 0, "fstop": 110, "fstep": 1,   # in GHz: the designer's frequency range
+          "refined_cellsize": 1,                   # from suggest_mesh_size
+          "margin": 50, "order": 2, "no_gui": True}
+with open("core_model.py", "w") as f:
+    f.write(em_script_text(values, ports_from_struct(simcfg["ports"]), elmer_mode=False))
+```
+
+- Frequencies are in GHz in `saved_values`; the script gets Hz.
+- The three keys with setupEM's defaults are needed: without them the script stops with a `KeyError`, and
+  `check_model_script` doesn't report that.
+- Other settings (`conductor_model`, ...) go into `values` under their gds2palace name.
+- Then follow the MCP workflow: `check_model_script`, `check_repeated_patterns`, `generate_model`. `check_ports` takes
+  the `.simcfg`'s port list as it is (`ports_list`), with the EM layout, the stackup and the cell.
+- `elmer_mode=True` writes an Elmer FEM model script instead of a Palace one.
+- `setupEM` must be installed in the Python that runs this. It is installed wherever the designer uses setupEM.
 
 For Create Circuit, start the sweep at 0 Hz (`settings['fstart'] = 0`): gds2palace then writes `<model>_dc.sNp`
 with a 0 Hz point, which the circuit needs for its DC operating point.
 
-When the ports change, export again and take the new ports into the script: a script with the old ports gives
-S-parameters that don't match the new port map.
+When the ports change, export again and write the script again: a script with the old ports gives S-parameters
+that don't match the new port map.
 
 ## On to openEMS
 
@@ -191,9 +208,40 @@ python em_cli.py export_thermal gds=chip.gds $A out=core_th.gds lvsdb=core.lvsdb
 
 It writes `core_th.gds`, `core_th.tsimcfg` and `core_th_thermalmap.json` (one heat source per transistor and
 resistor; `resistors=false` leaves the resistors out). With `lvsdb`, an LVS database of KLayout's LVS against the
-schematic, each heat source gets its schematic instance name. `setupThermal -simcfg core_th.tsimcfg` opens the
-model; its Load powers... reads the device powers from a file of the circuit simulation. The thermal export is experimental: resistor temperatures are not
-validated yet. Say so when you report them.
+schematic, each heat source gets its schematic instance name. The thermal export is experimental: resistor
+temperatures are not validated yet. Say so when you report them.
+
+**The designer uses setupThermal.** `setupThermal -simcfg core_th.tsimcfg` opens the model; its Load powers... reads
+the device powers from a file of the circuit simulation.
+
+**You write the model script with setupEM's script writer**, as for EM. Two things are missing from the export:
+
+- The powers: all heat sources have 0 W. Get them from a circuit simulation (one line per device: name and power in
+  W). This command writes them into the `.tsimcfg` and reports devices without a power and names that match nothing:
+  ```bash
+  python -m gds2palace.util_thermal_map core_th_thermalmap.json powers.csv core_th.tsimcfg
+  ```
+- The heat sink: the `constanttemp` entry has the outline layer and 300 K, but no `target_layername`. Ask the
+  designer which stackup layer it is (in the SG13G2 stackups the backside, `BACKSIDEGND`).
+
+```python
+import json
+from setupEM.script_writer import thermal_script_text, thermal_objects_from_struct
+
+with open("core_th.tsimcfg") as f:
+    tsimcfg = json.load(f)
+for row in tsimcfg["thermal"]:
+    if row["type"] == "constanttemp":
+        row["target_layername"] = "BACKSIDEGND"        # the designer's heat sink
+values = {"variable_overrides": {}, "preprocess_gds": False, "merge_polygon_size": 0.5,   # setupEM's defaults
+          **tsimcfg["saved_values"],
+          "refined_cellsize": 1, "margin": 50, "no_gui": True}   # the designer's mesh
+with open("core_th_model.py", "w") as f:
+    f.write(thermal_script_text(values, thermal_objects_from_struct(tsimcfg["thermal"])))
+```
+
+`python core_th_model.py` builds the Elmer model in `elmer_model/core_th_model_data`. Then run `ElmerSolver` in that
+folder. The MCP's `generate_model` is for Palace models only.
 
 ## Don't
 
