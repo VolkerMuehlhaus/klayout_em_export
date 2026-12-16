@@ -91,7 +91,7 @@ show(panel, "after Create Proposed Ports")
 from klayout_em_export.tech import ihp_sg13
 _layout_technology = gui.layout_technology
 gui.layout_technology = lambda layout: (ihp_sg13, "test")
-cmos5l = os.path.join(os.path.dirname(STACKUP), "SG13CMOS5L_200um.xml")
+cmos5l = os.path.join(os.path.dirname(STACKUP), "SG13CMOS5L_300um.xml")
 ly.add_meta_info(pya.LayoutMetaInfo(META_STACKUP, cmos5l, "", True))
 panel.refresh()
 text = ascii(panel.stackup_step.summary.text)

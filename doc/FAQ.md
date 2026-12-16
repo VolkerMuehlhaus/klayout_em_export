@@ -110,8 +110,9 @@ rules. Use the original.
 
 ### Which stackup file should I choose?
 
-The one of your technology and simulator, e.g. `SG13G2_FEM_200um.xml` from gds2palace's `XML_stackup/latest/IHP/`
-for Palace. The stackup tells the plug-in which layers are metals and vias, how high they are, and which layers to
+The one of your technology and simulator, e.g. `SG13G2_FEM_300um.xml` from gds2palace's `XML_stackup/latest/IHP/`
+for Palace. The number in the name is the chip height: 300 µm is IHP's default, and there is also a 200 µm file for
+chips ordered at 200 µm. The stackup tells the plug-in which layers are metals and vias, how high they are, and which layers to
 export. It is stored with the layout and used as the default for the next layout you open.
 
 A layout from chiplet_xml_composer brings its stackup: there is nothing to choose.

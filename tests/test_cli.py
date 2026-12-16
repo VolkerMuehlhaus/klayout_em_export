@@ -135,7 +135,7 @@ check(sorted(d["pcell"] for d in r["devices"]) == ["npn13G2", "npn13G2", "rhigh"
       f"devices with the PDK library: {sorted(d['pcell'] for d in r['devices'])}")
 check(r["metals_not_in_stackup"] == [], f"every drawn metal is in the SG13G2 stackup: {r['metals_not_in_stackup']}")
 # a stackup for another layer set (SG13CMOS5L: no Metal5, no TopMetal2), as when a new layout gets the last stackup used
-cmos5l = os.path.join(os.path.dirname(STACKUP), "SG13CMOS5L_200um.xml")
+cmos5l = os.path.join(os.path.dirname(STACKUP), "SG13CMOS5L_300um.xml")
 r = run(command="status", gds=cascode, cell=cell, stackup=cmos5l, pdk=PDK)
 check(r["ok"] and r["metals_not_in_stackup"] == ["Metal5", "TopMetal2"],
       f"cascode with the SG13CMOS5L stackup: {r.get('metals_not_in_stackup')} not in the stackup")

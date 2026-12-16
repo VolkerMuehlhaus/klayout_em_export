@@ -413,7 +413,7 @@ The workflow also runs without the KLayout window, through a JSON command-line i
 (no KLayout package needed) and prints the result as JSON:
 
 ```bash
-python tools/em_cli.py status gds=core.gds cell=Core stackup=SG13G2_FEM_200um.xml pdk=~/IHP-Open-PDK/ihp-sg13g2
+python tools/em_cli.py status gds=core.gds cell=Core stackup=SG13G2_FEM_300um.xml pdk=~/IHP-Open-PDK/ihp-sg13g2
 python tools/em_cli.py add_via_port gds=core.gds cell=Core stackup=... x=12.5 y=-40 output=core_ports.gds
 python tools/em_cli.py devices action=replace gds=core_ports.gds cell=Core output=core_ports.gds overwrite=true
 python tools/em_cli.py export gds=core_ports.gds cell=Core out=core_em.gds

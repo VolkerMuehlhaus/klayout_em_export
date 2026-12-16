@@ -87,7 +87,7 @@ All commands and their arguments: [Headless use](REFERENCE.md#headless-use-scrip
 ### A typical sequence
 
 ```bash
-A="cell=Core stackup=SG13G2_FEM_200um.xml pdk=$IHP_PDK/ihp-sg13g2"
+A="cell=Core stackup=SG13G2_FEM_300um.xml pdk=$IHP_PDK/ihp-sg13g2"
 python em_cli.py status gds=chip.gds $A
 python em_cli.py set_region gds=chip.gds $A box=[0,0,120,80] output=em_1.gds
 python em_cli.py boundary_ports gds=em_1.gds $A                       # list the cut lines
