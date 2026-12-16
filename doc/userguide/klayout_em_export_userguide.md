@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-12-14, plug-in version 0.9.1
+Document version: 2026-12-16, plug-in version 0.9.1
 
 ## Contents
 
@@ -220,7 +220,7 @@ opens on the right.
 > **Why it matters:** with the big picture in mind, the following chapters are easier to place. Each step links to
 > the chapter that explains it.
 
-1. Open your layout in KLayout. Choose the stackup with **EM > Stackup...**, e.g. `SG13G2_FEM_200um.xml` from
+1. Open your layout in KLayout. Choose the stackup with **EM > Stackup...**, e.g. `SG13G2_FEM_300um.xml` from
    gds2palace ([The stackup](#the-stackup)).
 2. Place a port at each pad with the **EM Port** tool: click the edge of the pad metal ([Ports](#ports)).
 3. Check the **Ground** line in the EM panel: it should show the ground metals with a green check
@@ -291,8 +291,9 @@ At the start, the panel shows a red mark at **Stackup**:
 ![No stackup chosen yet](images/05_panel_no_stackup.png)
 
 1. Open the details of the **Stackup** line (arrow on the right), or use **EM > Stackup...**.
-2. Press **Change...** and choose the stackup XML, e.g. `SG13G2_FEM_200um.xml` from gds2palace
-   (`XML_stackup/latest/IHP/`).
+2. Press **Change...** and choose the stackup XML, e.g. `SG13G2_FEM_300um.xml` from gds2palace
+   (`XML_stackup/latest/IHP/`). The number in the name is the chip height: 300 µm is IHP's default, and there is also a
+   200 µm file for chips ordered at 200 µm. The pictures in this guide show the 200 µm file.
 
 ![Stackup chosen](images/05_panel_stackup.png)
 
@@ -906,7 +907,7 @@ Switch the EM panel to **Thermal** at the top:
 
 - **Stackup** and **Region**: as for EM ([The stackup](#the-stackup),
   [Choosing the region](#choosing-the-region-to-simulate)). The stackup needs thermal data: the gds2palace stackups
-  for EM and thermal, e.g. `SG13G2_FEM_200um.xml`, have it.
+  for EM and thermal, e.g. `SG13G2_FEM_300um.xml`, have it.
 - **Sources**: the heat sources, one per device in the region, with its marker layer, device, schematic name, heat
   area and where the heat area comes from.
 - **Names**: the schematic instance names, from your LVS run ([Instance names from LVS](#instance-names-from-lvs)).

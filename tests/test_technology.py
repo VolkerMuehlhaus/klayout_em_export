@@ -127,7 +127,7 @@ check("npn13G2" in {d.pcell for d in ihp} and not generic,
       f"devices: IHP {sorted(d.pcell for d in ihp)}, generic {len(generic)}")
 
 # ---- SG13CMOS5L stackup: same wiring below Metal2 as SG13G2, the devices found with the same terminals
-cmos5l = Stackup(os.path.join(GDS2PALACE, "XML_stackup", "latest", "IHP", "SG13CMOS5L_200um.xml"))
+cmos5l = Stackup(os.path.join(GDS2PALACE, "XML_stackup", "latest", "IHP", "SG13CMOS5L_300um.xml"))
 metals, _ = wiring(cmos5l)
 check("Activ" not in metals.values() and "Metal1" in metals.values(), f"SG13CMOS5L wiring: {sorted(metals.values())}")
 c5 = find_devices(ly, cell, cmos5l)[0]

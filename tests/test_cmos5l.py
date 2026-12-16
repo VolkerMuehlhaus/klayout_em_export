@@ -35,7 +35,7 @@ def check(ok, text):
 
 lib = load_pdk("sg13cmos5l")
 check(lib is not None and lib.technology == "sg13cmos5l", f"SG13_dev of sg13cmos5l: {lib and lib.description}")
-st = Stackup(os.path.join(GDS2PALACE, "XML_stackup", "latest", "IHP", "SG13CMOS5L_200um.xml"))
+st = Stackup(os.path.join(GDS2PALACE, "XML_stackup", "latest", "IHP", "SG13CMOS5L_300um.xml"))
 OUT = out_dir("cmos5l")
 os.makedirs(OUT, exist_ok=True)
 RESISTORS = ("rsil", "rppd", "rhigh")
