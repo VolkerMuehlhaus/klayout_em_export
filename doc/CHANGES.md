@@ -22,6 +22,8 @@
   `SG13CMOS5L_300um.xml` (was `SG13CMOS5L_200um.xml`) and `IntM4TM2_FEM_300um.xml` (was `IntM4TM2_FEM_250um.xml`). If
   your layout uses one of the old files, choose the new one with **EM > Stackup...**. For SG13G2, the 200 µm files stay
   next to the new 300 µm ones.
+- setupEM 0.27.0 comes with the 300 µm stackups only. If your layout uses a stackup from setupEM's `data` folder and the
+  panel doesn't find it any more, choose it again: the earlier files are in the subfolder `data/previous`.
 
 ## 0.9.1 (14 December 2026)
 
