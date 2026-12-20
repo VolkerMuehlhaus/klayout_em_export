@@ -33,6 +33,7 @@ belongs to, for the powers from a circuit simulation and the temperatures back. 
 source gets the name of its schematic instance (lvs.py). An export again keeps setupThermal's own settings, the
 boundaries, and the power and instance name of every device that is still in the region.
 """
+import copy
 import hashlib
 import json
 import os
@@ -44,7 +45,7 @@ from .export import PORT_LAYERS, export_flat
 from .lvs import assign_names, read_lvs_devices
 from .pipeline import EM_REGION, _clip, layout_devices
 from .ports import settings_of
-from .simcfg import merged_purposes, own_setup_files
+from .simcfg import follow_files, merged_purposes, own_setup_files
 
 FIRST_LAYER = 201           # marker layers: the region outline, then one per heat source, skipping stackup layers
 MAP_FORMAT = 1
@@ -317,15 +318,21 @@ def _previous(base):
     if not isinstance(old_cfg, dict) or old_cfg.get("application") != "setupThermal" or \
             not isinstance(old_cfg.get("saved_values"), dict):
         old_cfg = None
-    power_of_layer = {t.get("source_layernum"): t.get("power") for t in (old_cfg or {}).get("thermal", [])
-                      if "SOURCE" in str(t.get("type", "")).upper()}
-    powers, instances = {}, {}
-    for row in old_map.get("sources", []):
-        if power_of_layer.get(row.get("layer")) is not None:
-            powers[row["device"]] = power_of_layer[row["layer"]]
-        if row.get("instance"):
-            instances[row["device"]] = (row["instance"], row.get("lvs_name"))
-    return powers, instances, old_map.get("lvsdb"), old_cfg, set(old_map.get("user_markers") or ())
+    instances = {row["device"]: (row["instance"], row.get("lvs_name")) for row in old_map.get("sources", [])
+                 if row.get("instance")}
+    return (device_powers(old_map.get("sources", []), old_cfg), instances, old_map.get("lvsdb"), old_cfg,
+            set(old_map.get("user_markers") or ()))
+
+
+def _is_source(row):
+    return "SOURCE" in str(row.get("type", "")).upper()
+
+
+def device_powers(map_rows, cfg):
+    """{device id: power} of a setupThermal file, with the map (its "sources") of the export that the file is for."""
+    power_of_layer = {t.get("source_layernum"): t.get("power") for t in (cfg or {}).get("thermal", []) if _is_source(t)}
+    return {row["device"]: power_of_layer[row["layer"]] for row in map_rows
+            if power_of_layer.get(row.get("layer")) is not None}
 
 
 PLACEHOLDER_TEMP = 300.0     # K
@@ -351,16 +358,64 @@ def write_tsimcfg(path, gds_file, stackup_file, cellname, sources, previous_cfg=
         "SubstrateFile": os.path.abspath(stackup_file).replace("\\", "/"),
         "cellname": cellname,
     })
-    user_layers = {t.get("source_layernum") for t in user_rows} | set(marker_layers)
-    boundaries = [t for t in data.get("thermal", []) if "SOURCE" not in str(t.get("type", "")).upper()
-                  and t.get("source_layernum") not in user_layers]
-    rows = [{"source_layernum": layer, "target_layername": target, "type": "source", "power": power}
-            for layer, target, power in sources] + list(user_rows) + boundaries
-    if outline_layer is not None and not any("SOURCE" not in str(t.get("type", "")).upper() for t in rows):
-        rows.append(placeholder_boundary(outline_layer))
-    data["thermal"] = rows
+    data["thermal"] = thermal_rows(data, sources, outline_layer, user_rows, marker_layers)
     with open(path, "w") as f:
         json.dump(data, f, indent=4)
+
+
+def thermal_rows(data, sources, outline_layer=None, user_rows=(), marker_layers=()):
+    """The rows "thermal" of a setupThermal file (data) after an export, see write_tsimcfg."""
+    user_layers = {t.get("source_layernum") for t in user_rows} | set(marker_layers)
+    boundaries = [t for t in data.get("thermal", []) if not _is_source(t) and t.get("source_layernum") not in user_layers]
+    rows = [{"source_layernum": layer, "target_layername": target, "type": "source", "power": power}
+            for layer, target, power in sources] + list(user_rows) + boundaries
+    if outline_layer is not None and all(map(_is_source, rows)):
+        rows.append(placeholder_boundary(outline_layer))
+    return rows
+
+
+def update_variants(path, old_map, old_saved, map_rows, old_markers, markers, layout_config, outline_layer):
+    """As simcfg.update_variants, for the other .tsimcfg files in the folder of path that read the same layout, e.g. the
+    same devices with other powers. The heat sources move to the layers that their devices have now, with the powers
+    of each file; its fixed temperatures stay. A device that is new gets 0 W.
+
+    old_map, old_saved: the map and the saved_values of the export before this one (old_saved None: there was none).
+    map_rows: the "sources" of the new map. old_markers, markers: the layers of the user's own markers then and now.
+    Not changed: a file whose heat sources are on other layers than those of the previous export."""
+    result = {"updated": [], "left": []}
+
+    def places(rows):
+        return {(row.get("layer"), row.get("target_layer") or old_map.get("target_layer")) for row in rows}
+
+    old_rows = old_map.get("sources", [])
+    moved = [(r.get("layer"), r["device"]) for r in old_rows] != [(r["layer"], r["device"]) for r in map_rows]
+    new_saved = _read_json(path)["saved_values"]
+    folder = os.path.dirname(os.path.abspath(path))
+    for other, data in own_setup_files(new_saved["GdsFile"], (".tsimcfg",), exclude=(path,)):
+        if data.get("application") != "setupThermal" or not isinstance(data.get("thermal"), list):
+            continue
+        own = {(t.get("source_layernum"), t.get("target_layername")) for t in data["thermal"]
+               if _is_source(t) and t.get("source_layernum") not in old_markers | set(markers)}
+        follows = old_saved is not None and own == places(old_rows)
+        if not follows:
+            if own != places(map_rows) and moved:
+                result["left"].append(os.path.basename(other))
+            continue
+        before = copy.deepcopy(data)
+        powers = device_powers(old_rows, data)
+        sources = [(row["layer"], row["target_layer"], float(powers.get(row["device"], 0.0))) for row in map_rows]
+        rows = thermal_rows(data, sources, outline_layer, marker_rows(markers, data, layout_config, old_markers)[0], markers)
+
+        def ordered(thermal):
+            return sorted(json.dumps(row, sort_keys=True) for row in thermal)
+        if ordered(rows) != ordered(data["thermal"]):       # the order of the rows alone is no change
+            data["thermal"] = rows
+        follow_files(data["saved_values"], old_saved, new_saved, folder, folder)
+        if data != before:
+            with open(other, "w") as f:
+                json.dump(data, f, indent=4)
+            result["updated"].append(os.path.basename(other))
+    return result
 
 
 def _sha256(path):
@@ -397,7 +452,8 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
     (device ids without PDK heat shapes, whose heat area comes from the PDK's rule), cut (device ids partly outside
     the region), footprints (footprint_summary), kept_settings, lvs (None without lvsdb, else named (count), unnamed, conflicts, outside, notes),
     markers ({layer: 'source', 'constanttemp' or None for a marker without a row}), markers_from (the layout's
-    setupThermal file the rows came from, or None), left_out ([(layer, datatype)] not in the stackup), report.
+    setupThermal file the rows came from, or None), left_out ([(layer, datatype)] not in the stackup), report, variants (the
+    other .tsimcfg files of this exported layout, updated or left as they are: update_variants).
     Raises ValueError if the region has devices and the stackup no usable layer for their heat sources, or lvsdb is
     unusable."""
     sources = heat_sources(layout, cell, stackup, technology, box, resistors)
@@ -406,10 +462,12 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
     except ValueError:
         target = None           # no devices in the region (else heat_sources raised): the stackup needs no such layer
     base = os.path.splitext(gds_path)[0]
+    old_map = _read_json(base + "_thermalmap.json") or {}
     powers, instances, old_lvsdb, old_cfg, old_markers = _previous(base)
+    old_saved = dict(old_cfg["saved_values"]) if old_cfg is not None else None      # write_tsimcfg changes old_cfg
     markers, markers_from = user_markers(layout, cell, stackup, box, layout_file, exclude=(base + ".tsimcfg",))
-    user_rows, from_layout = marker_rows(markers, old_cfg, _read_json(markers_from) if markers_from else None,
-                                         old_markers)
+    layout_rows = _read_json(markers_from) if markers_from else None
+    user_rows, from_layout = marker_rows(markers, old_cfg, layout_rows, old_markers)
     if not from_layout:
         markers_from = None         # no row came from the layout's own setupThermal file
     purposes = export_purposes(old_cfg, layout_thermal_config(layout_file, (base + ".tsimcfg",))[1], technology)
@@ -482,13 +540,15 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
     thermal_map["source"] = export_source(layout_file, cell, box)
     with open(base + "_thermalmap.json", "w") as f:
         json.dump(thermal_map, f, indent=2)
+    variants = update_variants(base + ".tsimcfg", old_map, old_saved, rows, old_markers, markers, layout_rows, outline_layer)
     return {"gds": gds_path, "tsimcfg": base + ".tsimcfg", "thermalmap": base + "_thermalmap.json",
             "cellname": result.cellname, "sources": len(sources), "resistors": bool(resistors),
             "bounding_box": [s.device.id for s in sources if not s.from_pdk],
             "from_rule": [s.device.id for s in sources if s.how == "rule"],
             "cut": [s.device.id for s in sources if s.cut], "kept_settings": old_cfg is not None,
             "lvs": lvs_report, "markers": marker_kinds(markers, user_rows), "markers_from": markers_from,
-            "left_out": left_out, "footprints": footprint_summary(sources), "report": result.report()}
+            "left_out": left_out, "footprints": footprint_summary(sources), "report": result.report(),
+            "variants": variants}
 
 
 def marker_preview(layout, cell, stackup, box, layout_file, gds_path, technology=None):

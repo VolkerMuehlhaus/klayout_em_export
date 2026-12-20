@@ -13,6 +13,7 @@ compared: excitation (voltage) and Z0, which are changed in scripts on purpose.
 """
 import ast
 import glob
+import json
 import os
 
 KEYS = ("source_layernum", "direction", "from_layername", "to_layername", "target_layername")
@@ -113,27 +114,46 @@ def linked_scripts(simcfg_data, simcfg_path):
     return out
 
 
+def variant_scripts(gds_path, names):
+    """{model script: settings file name} of settings files next to gds_path, see linked_scripts."""
+    out = {}
+    for name in names:
+        path = os.path.join(os.path.dirname(os.path.abspath(gds_path)), name)
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        out.update(dict.fromkeys(linked_scripts(data, path), name))
+    return out
+
+
 def is_linked(script_path, linked):
     return os.path.normcase(os.path.normpath(os.path.abspath(script_path))) in linked
 
 
-def stale_message(stale, linked, emstudio=False):
+def stale_message(stale, linked, emstudio=False, variants=None):
     """(text, informative text, details) of the warning about stale scripts ([(path, [differences])] from
     stale_scripts), kept short; linked: linked_scripts of the export's .simcfg. What to do depends on the link:
     setupEM updates a linked script when it opens the .simcfg, but opens the .simcfg as a new model when no script is
-    linked, so another script needs Edit *.py model in place."""
+    linked, so another script needs Edit *.py model in place. variants: {linked script: file name} of the other settings
+    files that the export updated (variant_scripts): such a script is made again from its own settings file."""
     names = [os.path.basename(path) for path, _ in stale]
     if len(stale) == 1:
         text = f"The model script {names[0]} has other ports than this export ({len(stale[0][1])} differ)."
     else:
         text = f"{len(stale)} model scripts have other ports than this export: {', '.join(names)}."
     yes = [os.path.basename(p) for p, _ in stale if is_linked(p, linked)]
-    no = [os.path.basename(p) for p, _ in stale if not is_linked(p, linked)]
-    mixed = bool(yes) and bool(no)
+    own = {os.path.basename(p): variants[os.path.normcase(os.path.normpath(os.path.abspath(p)))] for p, _ in stale
+           if not is_linked(p, linked) and is_linked(p, variants or {})}
+    no = [os.path.basename(p) for p, _ in stale if not is_linked(p, linked) and not is_linked(p, variants or {})]
+    mixed = bool(yes) + bool(no) + bool(own) > 1
     lines = []
     if yes:
         lines.append((f"{', '.join(yes)}: " if mixed else "") + "Open in setupEM takes the new ports into "
                      f"{'it' if len(yes) == 1 else 'them'}; press Create Model before you simulate.")
+    for script, config in own.items():
+        lines.append(f"{script}: open {config}, which has the new ports, and press Create Model before you simulate.")
     if no:
         who = f"{', '.join(no)}: not" if mixed else ("It is not" if len(no) == 1 else "They are not")
         lines.append(f"{who} linked to this export, so setupEM opens the "

@@ -13,7 +13,7 @@ from .boundary import port_wall_sides
 from .export import EM_REGION, export_flat   # noqa: F401  (EM_REGION is this module's public name for it)
 from .ports import (check_ports, collect_ports, export_directions, export_numbering, export_port_numbers,
                     is_complete, port_map, ports_of, simcfg_ports)
-from .simcfg import em_export_purposes, own_setup_files, write_simcfg
+from .simcfg import em_export_purposes, own_setup_files, read_simcfg, update_variants, write_simcfg
 
 # persisted layout meta info, saved with the layout (gui.py also mirrors it into the settings file)
 META_STACKUP = "klayout_em_export.stackup"
@@ -135,7 +135,8 @@ def export_em(layout, cell, stackup, gds_path, technology, box=None, selection=N
     into the port map, Create Circuit reads it). Returns a dict: gds, simcfg, portmap, cellname, ports (in the
     region), simcfg_ports (complete ones, in the .simcfg), kept_settings (setupEM's own settings kept),
     port_list (the .simcfg ports), purposes (the datatypes kept, em_export_purposes: the previous .simcfg's and those of
-    the user's own setup files for layout_file), report (what export_flat kept and dropped).
+    the user's own setup files for layout_file), report (what export_flat kept and dropped), variants (the other
+    settings files of this exported layout, updated or left as they are: simcfg.update_variants).
     Raises ValueError if the ports can't be numbered (export_numbering).
     ports ({layer: Port}): the ports of this export, instead of all ports touching the region (a piece of a split
     region, export_pieces); only their layers are written then."""
@@ -166,8 +167,11 @@ def export_em(layout, cell, stackup, gds_path, technology, box=None, selection=N
     region = (selection.bbox() if selection is not None else box.to_itype(layout.dbu) if box is not None
               else cell.bbox())
     walls = port_wall_sides(ports, region)
+    previous = read_simcfg(base + ".simcfg")
     kept = write_simcfg(base + ".simcfg", gds_path, stackup.path, result.cellname, ports=port_list, purpose=purposes,
                         port_walls=walls)
+    # the other settings files of this exported layout; not for a piece, whose file setupEM makes from the region's
+    variants = {"updated": [], "left": []} if given else update_variants(base + ".simcfg", previous)
     from .thermal import export_source      # not at the top: thermal imports this module
     with open(base + "_portmap.json", "w") as f:
         json.dump(port_map(ports, numbering, devices, nets, directions, technology.NAME, net_names,
@@ -176,4 +180,4 @@ def export_em(layout, cell, stackup, gds_path, technology, box=None, selection=N
     return {"gds": gds_path, "simcfg": base + ".simcfg", "portmap": base + "_portmap.json",
             "cellname": result.cellname, "ports": len(ports), "simcfg_ports": len(port_list),
             "kept_settings": kept, "port_list": port_list, "purposes": list(purposes), "report": result.report(),
-            "port_walls": walls}
+            "port_walls": walls, "variants": variants}

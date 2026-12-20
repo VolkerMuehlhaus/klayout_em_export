@@ -4,9 +4,15 @@ A new file gets only the files, the cell and the ports; setupEM fills every othe
 as it does for older settings files. An existing setupEM file is updated instead: the export sets the files, the
 cell, the purpose and the ports, and keeps everything else (frequencies, mesh, ...) as last saved in setupEM. The
 ports always come from the layout, where they are defined.
+
+Other settings files in the folder that read the same exported layout are variants of the model, e.g. with a finer mesh
+or for another simulator. An export again updates them too (update_variants).
 """
+import copy
 import json
 import os
+
+from .modelcheck import port_signature
 
 
 def port_entry(portnumber, source_layernum, direction, target_layername=None, from_layername=None,
@@ -62,10 +68,10 @@ def em_export_purposes(simcfg_path, layout_file):
     any; the names of the user's files that gave some."""
     own = own_setup_files(layout_file)
     sources = [os.path.basename(path) for path, data in own if (data.get("saved_values") or {}).get("purpose")]
-    return merged_purposes(_existing(simcfg_path), *(data for _, data in own)), sources
+    return merged_purposes(read_simcfg(simcfg_path), *(data for _, data in own)), sources
 
 
-def _existing(path):
+def read_simcfg(path):
     """The setupEM data in path, or None if there is no such file (or it is not a setupEM settings file)."""
     try:
         with open(path) as f:
@@ -131,7 +137,7 @@ def write_simcfg(path, gds_file, stackup_file, cellname, ports=(), purpose=(0,),
     """Write or update path. port_walls: sides (xmin, ...) that get gds2palace's port wall; a side that has one in
     the existing file but is not in port_walls loses it (without_port_walls); the other sides keep their boundary.
     Returns True if an existing setupEM file was updated (its other settings kept)."""
-    data = _existing(path)
+    data = read_simcfg(path)
     updated = data is not None
     if data is None:
         data = {"application": "setupEM", "data_format": "1.0", "saved_values": {"unit": 1e-06}}
@@ -151,3 +157,104 @@ def write_simcfg(path, gds_file, stackup_file, cellname, ports=(), purpose=(0,),
     with open(path, "w") as f:
         json.dump(data, f, indent=4)
     return updated
+
+
+def same_path(a, b, folder_a, folder_b):
+    """Whether two paths of settings files (a relative one is relative to its file's folder) are the same file."""
+    if not a or not b:
+        return False
+    return os.path.normcase(os.path.abspath(os.path.join(folder_a, a))) == \
+        os.path.normcase(os.path.abspath(os.path.join(folder_b, b)))
+
+
+def follow_files(saved, old, new, folder, export_folder):
+    """Give a variant (saved: its saved_values) the stackup, cell and purpose of the new export (new), each only where it
+    had the one of the export before (old): a stackup chosen for this variant stays."""
+    if same_path(saved.get("SubstrateFile"), old.get("SubstrateFile"), folder, export_folder) and \
+            not same_path(saved.get("SubstrateFile"), new["SubstrateFile"], folder, export_folder):
+        saved["SubstrateFile"] = new["SubstrateFile"]
+    for key in ("cellname", "purpose"):
+        if key in saved and saved[key] == old.get(key):
+            saved[key] = new[key]
+
+
+def _wall_sides(saved):
+    boundary = saved.get("boundary")
+    if not (isinstance(boundary, (list, tuple)) and len(boundary) == 6):
+        return set()
+    return {side for side, value in zip(SIDES, boundary) if value == "PORTWALL"}
+
+
+def _ports_by_number(ports, values=False):
+    """{port number: what the port is}; values: with impedance and excitation."""
+    found = {}
+    for port in ports or []:
+        found[int(port["portnumber"])] = port_signature(port) + (
+            (float(port.get("port_Z0", 50)), float(port.get("voltage", 1))) if values else ())
+    return found
+
+
+def update_variants(path, previous):
+    """After an export wrote path (a .simcfg): update the other settings files in its folder that read the same layout.
+    previous: the content of path before the export, None if there was none.
+
+    A variant whose ports are those of the previous export gets the new ones, and the new stackup, cell, purpose and
+    port walls where it had the previous ones. Everything else is its own. A variant with other ports, also with
+    another impedance or excitation, is not changed. The pieces of a split region are exported themselves, and a copy of
+    a split region's file has a list of pieces of its own: neither is touched.
+
+    Returns {"updated": [file names], "left": [file names]}; left: not changed, and its ports are not those of the
+    layout any more. Only told when this export changed the ports: after that it is the designer's choice."""
+    result = {"updated": [], "left": []}
+    new = read_simcfg(path)
+    folder = os.path.dirname(os.path.abspath(path))
+    new_ports = _ports_by_number(new["ports"])
+    old_ports = None if previous is None else _ports_by_number(previous.get("ports"))
+    for other, data in own_setup_files(new["saved_values"]["GdsFile"], (".simcfg",), exclude=(path,)):
+        if data.get("application") != "setupEM" or "piece_of" in data:
+            continue
+        name = os.path.basename(other)
+        try:
+            follows = previous is not None and "pieces" not in data and \
+                _ports_by_number(data.get("ports"), True) == _ports_by_number(previous.get("ports"), True)
+            fits = _ports_by_number(data.get("ports")) == new_ports
+        except (KeyError, TypeError, ValueError):       # a port list that nobody can read
+            follows = fits = False
+        if not follows and not fits and old_ports != new_ports:
+            result["left"].append(name)
+        if previous is None or "pieces" in data or not (follows or fits):
+            continue
+        before = copy.deepcopy(data)
+        saved, old = data["saved_values"], previous["saved_values"]
+        if follows and _ports_by_number(data.get("ports"), True) != _ports_by_number(new["ports"], True):
+            data["ports"] = copy.deepcopy(new["ports"])
+        follow_files(saved, old, new["saved_values"], folder, folder)
+        if data.get("simulator") in (None, "palace", "elmer"):      # only these have the setting 'boundary'
+            own_walls, old_walls, walls = _wall_sides(saved), _wall_sides(old), _wall_sides(new["saved_values"])
+            as_before = [side for side in SIDES[:4] if (side in own_walls) == (side in old_walls)]
+            without_port_walls(saved, [side for side in as_before if side in own_walls - walls])
+            added = [side for side in as_before if side in walls - own_walls]
+            if added:
+                saved["boundary"] = with_port_walls(saved.get("boundary"), added)
+        if data != before:
+            with open(other, "w") as f:
+                json.dump(data, f, indent=4)
+            result["updated"].append(name)
+    return result
+
+
+def describe_variants(variants):
+    """For the status line after an export, '' if there is nothing to say: '; also updated: coil_fine.simcfg'."""
+    return "".join(f"; {what}: {', '.join(sorted(variants[key]))}" for key, what in
+                   (("updated", "also updated"), ("left", "not updated")) if variants[key])
+
+
+def left_message(variants, main, program="setupEM", what="ports"):
+    """The text about the variants that an export left as they are (update_variants), '' if there are none."""
+    names = sorted(variants["left"])
+    if not names:
+        return ""
+    one = len(names) == 1
+    return (f"{', '.join(names)} read{'s' if one else ''} this layout too. {'Its' if one else 'Their'} {what} differ from "
+            f"this export, and {'it was' if one else 'they were'} not updated. Before you simulate {'it' if one else 'them'}, "
+            f"check the {what} in {program}: {main} has those of this export.")
