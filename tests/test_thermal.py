@@ -280,6 +280,57 @@ check([t["power"] for t in cfg2["thermal"] if t["type"] == "source"] == [0.002, 
 check([t for t in cfg2["thermal"] if t["type"] == "constanttemp"] == [cfg["thermal"][-1]], "export again: boundary kept")
 check(map2["sources"][0]["instance"] == "XQ1", "export again: instance name kept")
 
+# other .tsimcfg files that read the same exported layout: the sources follow their devices, each with its own powers
+var_gds = os.path.join(OUT, "variants", "core_th.gds")
+os.makedirs(os.path.dirname(var_gds), exist_ok=True)
+for name in os.listdir(os.path.dirname(var_gds)):
+    os.remove(os.path.join(os.path.dirname(var_gds), name))
+
+
+def var_file(name, data=None):
+    path = os.path.join(os.path.dirname(var_gds), name)
+    if data is None:
+        return json.load(open(path))
+    with open(path, "w") as f:
+        json.dump(data, f)
+
+
+base = export_thermal(ly, cell, st, var_gds, technology)
+check(base["variants"] == {"updated": [], "left": []}, "first export: no other .tsimcfg files")
+cfg = var_file("core_th.tsimcfg")
+cfg["saved_values"]["GdsFile"] = "core_th.gds"
+for t in cfg["thermal"]:
+    if t["type"] == "source":
+        t["power"] = 0.01 * (t["source_layernum"] - 200)
+    else:
+        t.update(target_layername="BACKSIDEGND", temp=350.0)
+cfg["saved_values"]["my_setting"] = 43
+cfg["thermal"].reverse()
+var_file("hot.tsimcfg", cfg)
+var_file("two_sources.tsimcfg", {**cfg, "thermal": cfg["thermal"][:3]})
+var_file("em.simcfg", {**cfg, "application": "setupEM"})
+check(export_thermal(ly, cell, st, var_gds, technology)["variants"] == {"updated": [], "left": []} and
+      var_file("hot.tsimcfg") == cfg, "the same devices again: the other files are as they were")
+var_map = var_file("core_th_thermalmap.json")["sources"]
+var_powers = {r["device"]: round(0.01 * (r["layer"] - 200), 6) for r in var_map}
+# without the resistors, the transistors move to the first layers
+fewer = export_thermal(ly, cell, st, var_gds, technology, resistors=False)
+print("      ", fewer["variants"])
+check(fewer["variants"] == {"updated": ["hot.tsimcfg"], "left": ["two_sources.tsimcfg"]}, "one follows, one is named")
+new_map, hot = var_file("core_th_thermalmap.json")["sources"], var_file("hot.tsimcfg")
+check(0 < len(new_map) < len(var_map) and [r["layer"] for r in new_map] != [r["layer"] for r in var_map if
+      r["device"] in {n["device"] for n in new_map}], "the remaining devices are on other layers")
+check({(t["source_layernum"], t["target_layername"], round(t["power"], 6)) for t in hot["thermal"] if t["type"] == "source"}
+      == {(r["layer"], r["target_layer"], var_powers[r["device"]]) for r in new_map}, "each device keeps its power")
+check([t for t in hot["thermal"] if t["type"] == "constanttemp"] == [t for t in cfg["thermal"] if
+      t["type"] == "constanttemp"] and hot["saved_values"]["my_setting"] == 43 and
+      hot["saved_values"]["GdsFile"] == "core_th.gds", "fixed temperature and settings stay")
+check(len(var_file("two_sources.tsimcfg")["thermal"]) == 3 and len(var_file("em.simcfg")["thermal"]) == len(cfg["thermal"]),
+      "the others are as they were")
+check(export_thermal(ly, cell, st, var_gds, technology)["variants"]["updated"] == ["hot.tsimcfg"] and
+      sorted(t["power"] > 0 for t in var_file("hot.tsimcfg")["thermal"] if t["type"] == "source") ==
+      [False] * (len(var_map) - len(new_map)) + [True] * len(new_map), "devices that come back get 0 W")
+
 # schematic names from LVS: IHP's deck on this cell against a schematic written for the test (Q1, Q2, R1..R3; a
 # substrate tap inside Q2's box, a MIM capacitor), flat and with Q1, Q2 in a subcircuit instance Xcore
 lvs_dir = os.path.join(DATA_DIR, "lvs_cascode")

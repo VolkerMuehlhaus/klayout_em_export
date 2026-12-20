@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-12-16, plug-in version 0.9.1
+Document version: 2026-12-20, plug-in version 0.9.1
 
 ## Contents
 
@@ -631,6 +631,9 @@ Press **Export**. You get three files, e.g. for `cascode_em.gds`:
   signal metal on the same end. That is why port 15 (Metal2 below its ground on Metal5) comes out as `-Z` in setupEM.
 - **Exporting again** keeps everything you set in setupEM (frequencies, mesh, ...) and only updates layout, stackup
   and ports.
+- **Several models of one layout:** save a copy of the settings under another name in the same folder, e.g.
+  `cascode_fine.simcfg` with a finer mesh. Exporting again gives the new ports to all of them. A file whose ports you
+  changed yourself is left as it is, and the export tells you.
 - **Open in setupEM** in the panel (or EM > Open Last Export in setupEM) opens the last export again, without
   exporting.
 

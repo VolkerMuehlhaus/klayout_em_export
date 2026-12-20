@@ -18,6 +18,20 @@
 
 ## Not released yet
 
+### New
+
+**A new export also updates your other models of the same layout.**  
+You can keep several settings files for one exported layout, for example `coil_em.simcfg` and `coil_fine.simcfg` with a
+finer mesh. Until now, a new export wrote the new ports only into `coil_em.simcfg`. Now the other files in the folder get
+them too, with the stackup, cell and port walls. Their own settings stay: frequencies, mesh, simulator, and a stackup
+that you chose for that file. The thermal export does the same: the heat sources follow their devices, and each file
+keeps its own powers and fixed temperatures.
+
+A file whose ports you changed, also their impedance, is left as it is. A message names it if the export changed the
+ports. After an update, press Create Model in setupEM again: the model script still has the old ports.
+
+### Changed
+
 - gds2palace 0.17.0 ships its stackups for IHP's default chip height of 300 µm, and two of them have new names:
   `SG13CMOS5L_300um.xml` (was `SG13CMOS5L_200um.xml`) and `IntM4TM2_FEM_300um.xml` (was `IntM4TM2_FEM_250um.xml`). If
   your layout uses one of the old files, choose the new one with **EM > Stackup...**. For SG13G2, the 200 µm files stay

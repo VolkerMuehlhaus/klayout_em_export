@@ -70,7 +70,7 @@ modules only collect input and call the core.
 | `tech/` | The PDK specifics, one module per technology (see [Technologies](#technologies)): `ihp_sg13.py` (which cells are devices, their terminals, the device level for the ground check, panel texts; needs pya), `ihp_sg13_circuit.py` (device models, terminal order and model libraries for the circuit wrapper; plain Python, imported by `tools/spice_wrapper.py`), `generic.py` / `generic_circuit.py` (no device support). `tech.for_layout` chooses the technology. |
 | `selection.py` | The selected shapes, flattened, completed with connecting vias and touching port shapes. |
 | `export.py` | Writes one flat cell with only the stackup's layers and the port layers, clipped and merged. |
-| `simcfg.py` | Writes or updates setupEM's `.simcfg`. |
+| `simcfg.py` | Writes or updates setupEM's `.simcfg`, and the other settings files of the same exported layout (`update_variants`; for `.tsimcfg` files it is in `thermal.py`). |
 | `thermal.py` | The thermal export for setupThermal / gds2palace's Elmer thermal mode: the devices stay as drawn, each gets one heat source (the technology's `heat_area`) on a marker layer of its own; writes the `.tsimcfg` and `_thermalmap.json`. See [Thermal export](#thermal-export). |
 | `update.py` | Check for Updates: the latest GitHub release tag of the original repo against `__version__`, the CHANGES.md sections in between (at that tag), a development checkout (`.git` in the package folder: KLayout removes it on install) or a Salt Mine install. Standard library only (urllib, no pya); installs nothing. |
 | `lvs.py` | The schematic instance names of the heat sources, from a KLayout LVS database (`.lvsdb`). |
@@ -496,6 +496,16 @@ Ports without complete settings are exported as shapes but left out of the `.sim
 them. Re-exporting keeps setupEM's own settings in an existing `.simcfg`: the ports always come from the layout,
 everything else from setupEM.
 
+**Variants.** A designer keeps several settings files for one exported layout: a finer mesh, another simulator, other
+powers. The export numbers ports and heat source layers anew, so after a layout change only `<name>.simcfg` would fit
+the GDS, and the variants would simulate the new layout with old ports, without an error. So the export updates them as
+well. It changes a value only where the variant had the one of the previous export, which is read from
+`<name>.simcfg` (EM) or the thermal map (thermal) before they are written: what the designer changed in a variant is
+what makes it a variant. Ports count as one value, with impedance and excitation, because after a renumbering it is not
+known which port a changed impedance belongs to. A variant that doesn't follow is named once, when the ports change;
+a message at every export would be ignored. Nothing is asked before: `<name>.simcfg` isn't asked about either. The
+variant's own `GdsFile` path and the keys of other programs stay.
+
 The model script (`.py`) that setupEM writes is not updated by a re-export, and it reads the GDS by file name. Run
 after a re-export, it would use the new layout with its old ports, which may have been renumbered; Create Circuit
 would then wire the devices to the wrong ports, without any error. So the export reads the scripts next to the GDS
@@ -524,7 +534,7 @@ sg13g2 technology (no SG13_dev library, no SG13 menu).
 
 | Area | Tests |
 | --- | --- |
-| Export, selection, simcfg | `test_export.py`, `test_selection.py`, `test_simcfg.py`, `test_modelcheck.py` (the last two also plain Python) |
+| Export, selection, simcfg | `test_export.py`, `test_selection.py`, `test_simcfg.py`, `test_modelcheck.py` (the last two also plain Python), `test_variants.py` (other settings files of the exported layout) |
 | Thermal export | `test_thermal.py`: the cascode, one heat source per device equal to the PDK's heat shapes, marker layers past 299 around the stackup's, no ports or REF patches, export again keeps powers, boundaries and instance names; names from IHP's LVS deck, flat and with a subcircuit (PDK and `klayout_em_export_tests/testcases/lvs_cascode` needed) |
 | Version | `test_version.py` (plain Python): `grain.xml` and `__version__` agree (the EM panel's title shows it), the user's guide names it; `test_update.py` (plain Python, no network: a fake fetch): Check for Updates with a newer, the same and an older release, the change log shown, a failed request |
 | Stackup parser | `test_stackup_drift.py` (plain Python): z positions against gds2palace's `util_stackup_reader.py` for every stackup in the sibling repos `gds2palace_ihp_sg13g2` and `EMStudio` |

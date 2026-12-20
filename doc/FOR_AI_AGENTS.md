@@ -131,7 +131,9 @@ The export numbers the ports 1..N without gaps. These are the numbers in the `.s
 necessarily the designer's numbers in the layout: the port map has both. Use the port map when you tell the
 designer which S-parameter is which port.
 
-An export again updates the `.simcfg`: it replaces the ports and keeps the other settings. Change ports in the
+An export again updates the `.simcfg`: it replaces the ports and keeps the other settings. Other `.simcfg` files in the
+folder that read the same layout get the new ports too, unless their ports had been changed: `variants` in the result
+lists them (`updated`, `left`). Tell the designer about the ones under `left`, their ports no longer fit. Change ports in the
 layout, never in the `.simcfg`.
 
 ## On to Palace

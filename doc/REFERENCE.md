@@ -220,6 +220,13 @@ In detail:
    - Exporting again updates an existing `.simcfg`: the GDS file, stackup, cell and ports are set, everything
      else (frequencies, mesh, ... saved with setupEM's Save Config) is kept. The ports always come from the
      layout, where they are defined.
+   - Other `.simcfg` files next to the export that read the same layout (e.g. a variant with a finer mesh, or for
+     openEMS) are updated too. They get the new ports if their ports were those of the previous export, number by
+     number: layer, direction, from/to/target, impedance and excitation. They also get the stackup, the cell, the
+     datatypes and the port walls, each only if it was that of the previous export; port walls only for Palace and
+     Elmer models. Everything else is kept. A file with other ports is not changed; if this export changed the ports, a
+     message names it. Not touched: the files of a split region's pieces, and a copy of a split region's file. The status
+     line lists the updated files. Headless: `variants` in the result (`updated`, `left`).
    - Port walls: every side of the region with an in-plane port on it (made with **as port walls**, or drawn by hand)
      gets `PORTWALL` in the `.simcfg`'s `boundary`; the other sides keep their value (`ABC` in a new file). A side
      with `PORTWALL` but no in-plane port any more loses it: it gets the boundary, `margin` and `air_around` of the
@@ -234,6 +241,7 @@ In detail:
      - Linked: Open in setupEM continues with the script and takes the new ports into it; press Create Model
        before you simulate. If setupEM asks "Continue with the script" or "Start from the config", both take the
        new ports; the choice is only about the other settings.
+     - Linked to another settings file that the export updated: open that file and press Create Model.
      - Not linked (another name, hand-written, or older): setupEM opens the `.simcfg` as a new model. To keep the
        script: File > Edit *.py model in place, then Update from it in the bar below the menu, then Create Model.
 7. **Create Circuit from EM Result...**: after the Palace run, the EM result with the PDK devices put
@@ -311,7 +319,9 @@ Boundaries (constant temperatures) are chosen in setupThermal. The region outlin
 (201); the first export puts a placeholder boundary there, a constant temperature (300 K) without a target layer.
 setupThermal lists it as "region outline: choose the target layer" and does not build the model until you choose
 the stackup layer where the temperature is fixed (e.g. the substrate backside). An export again keeps setupThermal's settings, the boundaries, and the power and instance name of
-every device still in the region. Headless: the CLI command `export_thermal` (`lvsdb` for the names, `resistors`: false to leave the resistors out).
+every device still in the region. Other `.tsimcfg` files next to the export that read the same layout are updated too, if their
+heat sources are those of the previous export: the sources move to their devices' new layers, with the powers and
+fixed temperatures of each file; a new device gets 0 W. A file with other heat sources is not changed, and a message names it. Headless: the CLI command `export_thermal` (`lvsdb` for the names, `resistors`: false to leave the resistors out).
 
 **Resistors as heat sources** (the check box under the panel's Sources step, or **EM > Thermal > Resistors as Heat
 Sources**; on by default, remembered per layout). The Sources table and the export follow it. Switch it off for a chip
