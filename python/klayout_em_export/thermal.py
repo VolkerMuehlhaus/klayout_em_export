@@ -40,7 +40,7 @@ import os
 
 import pya
 
-from .devices import REF_NAME
+from .devices import REF_NAME, take_ids
 from .export import PORT_LAYERS, export_flat
 from .lvs import assign_names, read_lvs_devices
 from .pipeline import EM_REGION, _clip, layout_devices
@@ -463,6 +463,9 @@ def export_thermal(layout, cell, stackup, gds_path, technology, box=None, lvsdb=
         target = None           # no devices in the region (else heat_sources raised): the stackup needs no such layer
     base = os.path.splitext(gds_path)[0]
     old_map = _read_json(base + "_thermalmap.json") or {}
+    # a device keeps its power and name when KLayout gave its cell another name
+    pcells = {row["device"]: row.get("pcell") for row in old_map.get("sources", [])}
+    take_ids([s.device for s in sources], pcells, lambda device, i: pcells[i] == device.pcell)
     powers, instances, old_lvsdb, old_cfg, old_markers = _previous(base)
     old_saved = dict(old_cfg["saved_values"]) if old_cfg is not None else None      # write_tsimcfg changes old_cfg
     markers, markers_from = user_markers(layout, cell, stackup, box, layout_file, exclude=(base + ".tsimcfg",))

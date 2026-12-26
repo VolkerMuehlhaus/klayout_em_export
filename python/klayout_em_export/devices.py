@@ -33,7 +33,8 @@ class Device:
         self.cell_index = cell_index
         self.trans = trans          # ICplxTrans of the device cell into the searched cell
         self.bbox = bbox            # Box in the searched cell
-        self.id = f"{name}@{trans.disp.x},{trans.disp.y}"      # stable as long as the device is not moved
+        self.id = f"{name}@{trans.disp.x},{trans.disp.y}"      # stable as long as the device is not moved, except
+                                    # that KLayout may rename the cell: see take_ids
         self.params = {}
         self.terminals = {}         # name -> (GDS layer of the pin metal, [pin Box in the searched cell, ...]):
                                     # several boxes for a terminal on several fingers (multielement port)
@@ -169,8 +170,8 @@ def port_lines(device, terminal):
 
 
 def _device_tags(layout, cell, described=None):
-    """{device id: {terminal: port number}} of the ports and patches tagged by replace in cell. described (set): gets
-    the ids whose tags carry the device's info (DEVICE_INFO_KEY)."""
+    """{device id: {terminal: port number}} of the ports and patches tagged by replace in cell. described (dict): gets
+    {device id: info} of the ids whose tags carry the device's info (DEVICE_INFO_KEY)."""
     tags = {}
     for li in layout.layer_indexes():
         info = layout.get_info(li)
@@ -184,16 +185,37 @@ def _device_tags(layout, cell, described=None):
                     tags.setdefault(parts[1], {})[parts[2]] = info.layer - 200
                 elif len(parts) == 2:
                     tags.setdefault(parts[1], {})
-                if described is not None and len(parts) in (2, 3) and \
-                        device_info(it.shape().property(DEVICE_INFO_KEY)) is not None:
-                    described.add(parts[1])
+                if described is not None and len(parts) in (2, 3):
+                    of_device = device_info(it.shape().property(DEVICE_INFO_KEY))
+                    if of_device is not None:
+                        described[parts[1]] = of_device
             it.next()
     return tags
 
 
+def take_ids(devices, earlier, same):
+    """Give devices the id they had before, where only the cell's name in it differs. KLayout names the variants of a
+    PDK cell anew when it opens a file: without the first variant nmos, nmos$1 becomes nmos. earlier: ids in the
+    layout or in an earlier export; same(device, id): whether the device at that place is the same one."""
+    ids = {device.id for device in devices}
+    free = {}               # position in the id: ids that no device has now
+    for i in earlier:
+        if i not in ids:
+            free.setdefault(i.rsplit("@", 1)[-1], []).append(i)
+    for device in devices:
+        if device.id in earlier:
+            continue
+        candidates = [i for i in free.get(device.id.rsplit("@", 1)[-1], []) if same(device, i)]
+        if len(candidates) == 1:
+            free[device.id.rsplit("@", 1)[-1]].remove(candidates[0])
+            device.id = candidates[0]
+
+
 def mark_replaced(layout, cell, devices):
     """Set device.replaced/.ports from the tagged ports and patches in cell."""
-    tags = _device_tags(layout, cell)
+    described = {}
+    tags = _device_tags(layout, cell, described)
+    take_ids(devices, tags, lambda device, i: described.get(i) == device_info(info_text(device)))
     for device in devices:
         if device.id in tags:
             device.replaced = True
@@ -207,7 +229,7 @@ def orphaned_tags(layout, cell, devices, replaced_elsewhere=False):
     replaced_elsewhere: the layout is not a design but made from one, an exported EM model or an assembly of dies
     (devices_replaced_elsewhere): device ports that carry their device's info are no orphans there."""
     ids = {device.id for device in devices}
-    described = set()
+    described = {}
     tags = _device_tags(layout, cell, described)
     return {i: ports for i, ports in tags.items()
             if i not in ids and not (replaced_elsewhere and i in described)}
@@ -217,7 +239,7 @@ def replaced_elsewhere_tags(layout, cell, devices):
     """{device id: {terminal: port number}} of the device ports that carry their device's info but whose device is
     not in cell: in an exported EM model or an assembly of dies, the devices replaced in the design."""
     ids = {device.id for device in devices}
-    described = set()
+    described = {}
     tags = _device_tags(layout, cell, described)
     return {i: ports for i, ports in tags.items() if i not in ids and i in described}
 
