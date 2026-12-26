@@ -73,6 +73,10 @@ Door starts a KLayout that has its own libraries. setupEM, setupSim and the Pyth
 libraries in place of their own when you opened them from there. Now they don't get the folders of KLayout any more. Your
 own library folders, for example for openEMS or Palace, stay.
 
+**Start folder of the programs opened from KLayout.**  
+setupEM and setupSim now start in the folder of your export. Until now it was the folder KLayout runs in, which can be its
+program folder. On Windows, you can't rename or delete the folder of the export while setupEM or setupSim is open.
+
 ## 0.9.1 (14 December 2026)
 
 ### New
