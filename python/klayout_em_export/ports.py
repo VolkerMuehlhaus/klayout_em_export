@@ -11,12 +11,12 @@ import re
 import pya
 
 from .export import EM_REGION, marker_box, port_layer_numbers
-from .gds_entries import NUMBER_KEY, number_entry
 from .locate import drawn_metals, metals_at
 from .regions import OWNER_KEY, region_shapes
 from .simcfg import port_entry
 
 PROP_KEY = 200
+SET_KEY = 206               # the port was set in KLayout after an export, see port_changes.py; not in an export
 PREFIX = "port:"
 DIRECTIONS = ("X", "Y", "Z", "-X", "-Y", "-Z")
 
@@ -268,30 +268,39 @@ def with_direction(text, direction):
     return re.sub(r"(?<=[:;])dir=[^;]*", f"dir={direction}", text, count=1)
 
 
-def export_properties(ports, numbering, directions=None):
-    """{(layout port layer, datatype): function} for export_flat's port_properties: the exported port shapes get what
-    the .simcfg says, so a program that reads the ports from the GDS gets the same model. Every shape of a complete port
-    has the port's settings, with the direction of export_directions, and its number (gds_entries). A port that is not
-    in the .simcfg has no number. The other properties (device, piece, ...) stay."""
-    numbers = export_port_numbers(numbering)
+def with_entry(text, entry):
+    """The settings text of a port (PROP_KEY) with the values of a .simcfg entry, anything else in it as it is."""
+    new = PortSettings(entry["direction"], entry["from_layername"] or "", entry["to_layername"] or "",
+                       entry["target_layername"] or "", entry["port_Z0"], entry["voltage"])
+    old = PortSettings.decode(text)
+    if old is None or old.is_via != new.is_via:
+        return new.encode()
+    for item in new.encode()[len(PREFIX):].split(";"):
+        key = item.split("=", 1)[0]
+        text, found = re.subn(rf"(?<=[:;]){key}=[^;]*", lambda match, item=item: item, text, count=1)
+        if not found:
+            return new.encode()
+    return text
 
-    def function(layer, port):
-        direction = (directions or {}).get(layer)
 
+def export_properties(ports, directions, changed=None):
+    """{layout port layer: function} for export_flat's port_properties: the exported port shapes get what the .simcfg says,
+    so a program that reads the ports from the GDS gets the same model: the direction of export_directions, or all
+    values of a port that is changed in the model (changed: {port layer: .simcfg entry, None: removed}). The other
+    properties (device, piece, ...) stay."""
+    changed = changed or {}
+
+    def function(layer):
         def exported(properties):
-            found = [[key, value] for key, value in properties if key != NUMBER_KEY]    # one of an export: old
-            own = next((value for key, value in found if key == PROP_KEY), None)
-            if is_complete(port):
-                same = PortSettings.decode(own)
-                if same is None or same.encode() != port.settings.encode():     # none, or not the port's
-                    own = port.settings.encode()
-                    found = [[PROP_KEY, own]] + [entry for entry in found if entry[0] != PROP_KEY]
-                found.append(number_entry(numbers[layer]))
-            if direction:
-                found = [[key, with_direction(value, direction) if key == PROP_KEY else value] for key, value in found]
-            return found
+            found = [[key, value] for key, value in properties if key != SET_KEY]
+            if layer not in changed:
+                return [[key, with_direction(value, directions[layer]) if key == PROP_KEY and layer in directions else value]
+                        for key, value in found]
+            text = next((value for key, value in found if key == PROP_KEY), None)
+            found = [entry for entry in found if entry[0] != PROP_KEY]
+            return found if changed[layer] is None else [[PROP_KEY, with_entry(text, changed[layer])]] + found
         return exported
-    return {(layer, 0): function(layer, port) for layer, port in ports.items()}
+    return {layer: function(layer) for layer in ports}
 
 
 def export_port_numbers(numbering):

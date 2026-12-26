@@ -13,11 +13,11 @@ from .connectivity import check_ground, net_labels, port_net_names, port_nets
 from .devices import device_shapes, find_devices, mark_replaced, orphaned_tags, unconnected_terminals
 from .boundary import port_wall_sides
 from .export import EM_REGION, PORT_LAYERS, export_flat   # noqa: F401  (EM_REGION is this module's public name for it)
-from .gds_entries import model_entries
-from .port_changes import DROP, KEEP, REMOVED, TAKE, Change, Previous, record, values_of
-from .ports import (check_ports, collect_ports, device_of, export_directions, export_numbering, export_port_numbers,
+from .modelcheck import linked_scripts
+from .port_changes import (DROP, KEEP, LastExport, change_text, entry_of, has_ports, is_via, mark_on, record, same_port,
+                           settings_values, values_of, values_settings)
+from .ports import (check_ports, collect_ports, export_directions, export_numbering, export_port_numbers,
                     export_properties, is_complete, port_map, ports_of, simcfg_ports)
-from .regions import PIECE_KEY
 from .simcfg import em_export_purposes, own_setup_files, read_simcfg, update_variants, write_simcfg
 
 # persisted layout meta info, saved with the layout (gui.py also mirrors it into the settings file)
@@ -142,8 +142,18 @@ def _port_boxes(items, dbu):
     return found
 
 
+_boxes_read = {}            # {path of an exported GDS: (time and size, _port_boxes)}: the panel asks at each refresh
+
+
 def _exported_port_boxes(gds_path):
     """_port_boxes of the ports in an exported GDS, {} if it can't be read"""
+    try:
+        stat = os.stat(gds_path)
+    except OSError:
+        return {}
+    state = (stat.st_mtime_ns, stat.st_size)
+    if gds_path in _boxes_read and _boxes_read[gds_path][0] == state:
+        return _boxes_read[gds_path][1]
     layout = pya.Layout()
     try:
         layout.read(gds_path)
@@ -158,146 +168,172 @@ def _exported_port_boxes(gds_path):
             while not it.at_end():
                 items.append(((info.layer, 0), it.shape(), it.trans()))
                 it.next()
-    return _port_boxes(items, layout.dbu)
+    if len(_boxes_read) > 50:
+        _boxes_read.clear()
+    _boxes_read[gds_path] = (state, _port_boxes(items, layout.dbu))
+    return _boxes_read[gds_path][1]
 
 
-def _changed_ports(previous, layout, cell, ports, numbering, entries, gds_path):
-    """([Change], [text]) of the ports that the designer changed in the .simcfg after the last export (previous:
-    port_changes.Previous), and of the changes that can't be kept. entries: {port layer: .simcfg entry of the layout's
-    port}. Reads gds_path, so it must still be the last export."""
-    lost = list(previous.lost)
-    if not previous.changed:
-        return [], lost
+def _places(last, layout, cell, ports):
+    """LastExport.places of these ports. Reads the exported GDS, so it must still be that of the last export."""
     items = [((port.layer, 0), shape, trans) for port in ports.values() for shape, trans, _ in port.items]
-    places = previous.new_layers(_port_boxes(items, layout.dbu), _exported_port_boxes(gds_path), cell.name)
-    numbers = export_port_numbers(numbering)
-    changes = []
-    for old in previous.changed:
-        model, row = values_of(previous.model.get(old)), previous.rows[old]
-        if old in places:
-            layer = places[old]
-            changes.append(Change(layer, numbers[layer], previous.exported(old), model, values_of(entries[layer]),
-                                  row.get("kept"), device_of(ports[layer]) is not None))
-        elif model is not None:
-            lost.append(f"port {row['port']}: it is not in the exported layout any more")
-    return sorted((change for change in changes if not change.obsolete), key=lambda change: change.number), lost
+    return last.places(_port_boxes(items, layout.dbu), _exported_port_boxes(last.gds), cell.name)
+
+
+def _marks(ports, layout_values):
+    """(marks, chosen) for port_changes.Model.next: the ports that the designer set in KLayout after an export, and what they
+    set. For a via port with the direction that they saw: the one from the layout is chosen by the export."""
+    marks = {layer: mark_on(port) for layer, port in ports.items()}
+    marks = {layer: mark for layer, mark in marks.items() if mark}
+    chosen = {layer: settings_values(ports[layer].settings) if ports[layer].settings and is_via(settings_values(ports[layer].settings))
+              else layout_values[layer] for layer in marks}
+    return marks, chosen
+
+
+class ShownPort:
+    """A port as the next export writes it, for the panel and the port settings. values: port_changes.values_of, None if it
+    is not in the model; changed: text about what is different from the layout, else ''; model: the file name of its
+    settings file; mark: for the port shapes, when the designer sets the port here."""
+
+    def __init__(self, values, changed, model, mark):
+        self.values, self.changed, self.model, self.mark = values, changed, model, mark
+
+    @property
+    def settings(self):
+        return None if self.values is None else values_settings(self.values)
+
+
+def shown_ports(layout, cell, ports, gds_path):
+    """({port layer: ShownPort}, [files that this was read from]): ports ({layer: Port}) that the last export to gds_path
+    wrote, with the values of its settings file. The other ones are as drawn."""
+    base = os.path.splitext(gds_path)[0]
+    files = [base + "_portmap.json", base + ".simcfg"]
+    last = LastExport(base)
+    model = last.model() if last and last.cell in (None, cell.name) else None
+    if model is None:
+        return {}, files
+    files += [path for path in linked_scripts(read_simcfg(files[1]), files[1]) if os.path.isfile(path)]
+    places = _places(last, layout, cell, ports)
+    now = {}
+    for layer, port in ports.items():
+        values = settings_values(port.settings)
+        then = last.exported(places[layer]) if layer in places else None
+        if None not in (values, then) and is_via(values) and is_via(then) and values["connection"][1:] == then["connection"][1:]:
+            values = {**values, "connection": then["connection"]}      # the direction that the export has chosen
+        now[layer] = values if is_complete(port) else None
+    planned = model.next(places, now, *_marks(ports, now))
+    return {layer: ShownPort(planned[layer], change_text(planned[layer], now[layer]) if now[layer] or planned[layer] else "",
+                             os.path.basename(files[1]), model.mark(places[layer])) for layer in ports if layer in places}, files
 
 
 def export_em(layout, cell, stackup, gds_path, technology, box=None, selection=None, seeds=(), layout_file=None,
-              ports=None, pieces=None, changed_ports=KEEP):
+              ports=None, cut_ports=(), changed_ports=KEEP):
     """Export the region (selection: a completed selection.Selection, else box, a DBox in µm, else the whole cell)
     to gds_path, with <name>.simcfg and <name>_portmap.json next to it. technology: the tech module (its NAME goes
     into the port map, Create Circuit reads it). Returns a dict: gds, simcfg, portmap, cellname, ports (in the
     region), simcfg_ports (complete ones, in the .simcfg), kept_settings (setupEM's own settings kept),
     port_list (the .simcfg ports), purposes (the datatypes kept, em_export_purposes: the previous .simcfg's and those of
     the user's own setup files for layout_file), report (what export_flat kept and dropped), variants (the other
-    settings files of this exported layout, updated or left as they are: simcfg.update_variants), notes (texts: what the
-    GDS could not store, gds_entries), port_changes (see below).
+    settings files of this exported layout, updated or left as they are: simcfg.update_variants), port_changes (see below).
     Raises ValueError if the ports can't be numbered (export_numbering).
-    changed_ports: what happens to ports that were changed in the .simcfg after the last export (port_changes): KEEP,
-    TAKE or DROP, or a function that gets ([Change], lost texts) and returns one of them, or None for no export: then
-    export_em returns None, and nothing was written. The function is only called for something new. port_changes in the
-    result: kept (texts), lost (texts), layout ({port layer: PortSettings} that the caller has to store in the layout,
-    for TAKE: this export has them already). The exported GDS always has the ports of the layout, a kept change is only
-    in the .simcfg.
+    changed_ports: ports that were changed in the .simcfg after the last export stay as they are there (KEEP,
+    port_changes.next_values), or they are those of the layout again (DROP). port_changes in the result: kept, lost
+    (texts). The exported GDS has the ports of the .simcfg.
     ports ({layer: Port}): the ports of this export, instead of all ports touching the region (a split region,
-    export_pieces); only their layers are written then. pieces ([regions.Piece]): with ports, the pieces of the whole
-    region, for its region boxes. Without pieces, the export is a piece, and its GDS gets no region box: setupEM
-    (0.28.0, piece_set.ports_on_edge) takes the bounding box of all its shapes as the edge of the metal."""
+    export_pieces); only their layers are written then. None of them can be removed in the model, because the joined result
+    needs them all. cut_ports: the port layers at the cuts between the pieces, they are always those of the layout."""
     given = ports is not None
     if not given:
         ports = region_ports(layout, cell, stackup, box, selection)
     devices = layout_devices(layout, cell, stackup, technology)[0]
+    numbering = export_numbering(ports, stackup)     # ports 1..N without gaps, see export_numbering
+    numbers = export_port_numbers(numbering)
+    check = check_ground(layout, cell, stackup, _clip(layout, box), seeds, ports)
+    net_shapes = {}
+    nets = port_nets(ports, check, net_shapes)
+    # the designer's net labels (Cas_in, VCC, ...) become the pin names of Create Circuit
+    labels = net_labels(layout, cell, set(check.metals), getattr(technology, "NET_LABEL_DATATYPES", None))
+    net_names = port_net_names(ports, nets, net_shapes, labels)
     remove = device_shapes(layout, devices, stackup)    # replaced devices: their shapes below the pins
     base = os.path.splitext(gds_path)[0]
     purposes = em_export_purposes(base + ".simcfg", layout_file)[0]
-
-    def settle():
-        numbering = export_numbering(ports, stackup)     # ports 1..N without gaps, see export_numbering
-        check = check_ground(layout, cell, stackup, _clip(layout, box), seeds, ports)
-        net_shapes = {}
-        nets = port_nets(ports, check, net_shapes)
-        # the designer's net labels (Cas_in, VCC, ...) become the pin names of Create Circuit
-        labels = net_labels(layout, cell, set(check.metals), getattr(technology, "NET_LABEL_DATATYPES", None))
-        net_names = port_net_names(ports, nets, net_shapes, labels)
-        directions = export_directions(ports, nets, stackup)    # every via port: signal metal on the same end
-        entries = {entry["source_layernum"]: entry for entry in simcfg_ports(ports, numbering, directions)}
-        return numbering, nets, net_names, directions, {layer: entries.get(new) for layer, new in numbering.items()}
-    # from_layout: {port layer in the layout: its .simcfg entry, None without complete settings}
-    numbering, nets, net_names, directions, from_layout = settle()
-
-    # ports that the designer changed in the .simcfg after the last export: not for a piece, see port_changes.split_changes
-    previous, answer, to_layout = Previous(base), DROP if given else changed_ports, {}
-    changes, lost = ([], previous.texts()) if given else \
-        _changed_ports(previous, layout, cell, ports, numbering, from_layout, gds_path)
-    if callable(answer):
-        asked = lost or any(change.is_new for change in changes)
-        answer = answer(changes, lost) if asked else KEEP
-        if answer is None:
-            return None
-    if answer == TAKE:
-        for change in changes:
-            if change.wanted is not None:
-                port = ports[change.layer]
-                to_layout[change.layer] = (port.settings, port.conflict)
-                port.settings, port.conflict = change.settings(), False
-        numbering, nets, net_names, directions, from_layout = settle()
-        for layer, (drawn, several) in list(to_layout.items()):
-            settings = ports[layer].settings
-            if layer in directions and drawn is not None and drawn.is_via:
-                settings.direction = drawn.direction        # the export chooses it, whatever is drawn
-            if drawn is not None and not several and drawn.encode() == settings.encode():
-                del to_layout[layer]
-            else:
-                to_layout[layer] = settings
-        changes = [change.compared_with(values_of(from_layout[change.layer])) for change in changes]
-    model = dict(from_layout)       # the same for the .simcfg, None: not there
-    kept = {}
-    for change in changes if answer != DROP else ():
-        if not change.obsolete:
-            entry = None if change.wanted is None else change.entry(export_port_numbers(numbering)[change.layer],
-                                                                    numbering[change.layer])
-            model[change.layer], kept[change.layer] = entry, entry or REMOVED
-    if answer == DROP and not given:
-        lost += [change.text() for change in changes]
-    port_list = sorted((entry for entry in model.values() if entry is not None), key=lambda entry: entry["portnumber"])
+    directions = export_directions(ports, nets, stackup)    # every via port: signal metal on the same end
+    entries = {entry["source_layernum"]: entry for entry in simcfg_ports(ports, numbering, directions)}
+    # {port layer in the layout: its .simcfg entry as the layout gives it, None without complete settings}
+    from_layout = {layer: entries.get(new) for layer, new in numbering.items()}
+    layout_values = {layer: values_of(entry) for layer, entry in from_layout.items()}
     # in-plane ports on the region's edge: those sides are port walls (ports made with Create Proposed Ports as
     # port walls, or drawn by hand there)
     region = (selection.bbox() if selection is not None else box.to_itype(layout.dbu) if box is not None
               else cell.bbox())
-    walls = port_wall_sides(ports, region)
-    # what a program needs that reads only the GDS: the ports as in the .simcfg, and the region box with the entries
-    region_boxes, notes = [], []
-    if (pieces or not given) and region.width() and region.height():
-        entries, notes = model_entries("em", purposes, walls, stackup.path)
-        region_boxes = ([(piece.box, [[PIECE_KEY, piece.name]] + entries) for piece in pieces] if pieces
-                        else [(region, entries)])
-    more = {"purposes": purposes, "port_layers": numbering, "remove": remove, "region_boxes": region_boxes,
-            "port_properties": export_properties(ports, numbering, directions)}
+
+    last, lost = LastExport(base), []
+    marks, chosen = _marks(ports, layout_values)
+    places = None
+
+    def next_ports(model):
+        """({port layer: .simcfg entry}, {port layer: values}) of a settings file after this export"""
+        nonlocal places
+        planned = dict(layout_values)
+        if model is not None and changed_ports != DROP and (model.changed or marks):
+            if places is None:
+                places = _places(last, layout, cell, ports)
+            planned = model.next(places, layout_values, marks, chosen)
+        for layer in planned if given else ():
+            if layer in cut_ports or planned[layer] is None:
+                planned[layer] = layout_values[layer]
+        entries = {layer: from_layout[layer] if same_port(values, layout_values[layer]) else
+                   entry_of(numbers[layer], numbering[layer], values) for layer, values in planned.items() if values}
+        return entries, planned
+
+    def walls(planned):
+        """A port wall without a port stops gds2palace: not for a port that the designer has removed in the model"""
+        return port_wall_sides({layer: port for layer, port in ports.items()
+                                if planned[layer] is not None or layout_values[layer] is None}, region)
+
+    def port_list_of(entries):
+        return sorted(entries.values(), key=lambda entry: entry["portnumber"])
+
+    model = last.model()
+    if given and model is not None and changed_ports != DROP:
+        lost += [f"port {last.numbers[old]}: removed in the model, but a split region needs all its ports"
+                 for old in last.rows if last.exported(old) and old not in model.ports]
+    in_model, planned = next_ports(model)
+    if model is not None:
+        lost += model.lost
+    texts = {layer: change_text(planned[layer], layout_values[layer]) for layer in planned}
+    kept = [f"port {numbers[layer]}: {texts[layer]}" for layer in sorted(texts, key=numbers.get) if texts[layer]]
+    port_list, model_walls = port_list_of(in_model), walls(planned)
+    simcfg_before = read_simcfg(base + ".simcfg")
+    # the other settings files of this layout, each with the changes in it; before the GDS is written, see _places
+    others = {}
+    for path, data in [] if given else own_setup_files(gds_path, (".simcfg",), exclude=(base + ".simcfg",)):
+        other = last.model(path)
+        if other is None and not last.has_ports(data) and not has_ports(data, from_layout):
+            continue
+        in_other, planned_other = next_ports(other)
+        others[os.path.normcase(os.path.abspath(path))] = port_list_of(in_other), walls(planned_other)
+
+    more = {"purposes": purposes, "port_layers": numbering, "remove": remove, "port_properties": export_properties(
+        ports, directions, {layer: in_model.get(layer) for layer in texts if texts[layer]})}
     if selection is not None:
         result = export_flat(layout, cell, stackup, gds_path, selection=selection, **more)
     else:
         result = export_flat(layout, cell, stackup, gds_path, box=box, numbered_ports_only=given, **more)
-    simcfg_before = read_simcfg(base + ".simcfg")
-    # a port wall without a port stops gds2palace: not in the .simcfg if the designer has removed its ports there
-    model_walls = port_wall_sides({layer: port for layer, port in ports.items() if kept.get(layer) != REMOVED}, region)
-    updated = write_simcfg(base + ".simcfg", gds_path, stackup.path, result.cellname, ports=port_list, purpose=purposes,
-                           port_walls=model_walls)
-    # the other settings files of this exported layout; not for a piece, whose file setupEM makes from the region's
-    variants = {"updated": [], "left": []} if given else update_variants(
-        base + ".simcfg", simcfg_before,
-        (previous.exported_ports(), sorted((entry for entry in from_layout.values() if entry is not None),
-                                           key=lambda entry: entry["portnumber"]), walls))
     from .thermal import export_source      # not at the top: thermal imports this module
     portmap = port_map(ports, numbering, devices, nets, directions, technology.NAME, net_names,
                        export_source(layout_file, cell, region.to_dtype(layout.dbu) if box is not None or
                                      selection is not None else None))
-    record(portmap["ports"], from_layout, model, kept)
+    ports_id = record(portmap, from_layout, in_model)
+    updated = write_simcfg(base + ".simcfg", gds_path, stackup.path, result.cellname, ports=port_list, purpose=purposes,
+                           port_walls=model_walls, ports_id=ports_id)
+    # not for a piece, whose file setupEM makes from the region's
+    variants = {"updated": [], "left": []} if given else update_variants(
+        base + ".simcfg", simcfg_before, lambda path: others.get(os.path.normcase(os.path.abspath(path))),
+        not last or not last.wrote(from_layout))
     with open(base + "_portmap.json", "w") as f:
         json.dump(portmap, f, indent=2)
     return {"gds": gds_path, "simcfg": base + ".simcfg", "portmap": base + "_portmap.json",
             "cellname": result.cellname, "ports": len(ports), "simcfg_ports": len(port_list),
             "kept_settings": updated, "port_list": port_list, "purposes": list(purposes), "report": result.report(),
-            "port_walls": model_walls, "variants": variants, "notes": notes,
-            "port_changes": {"kept": [change.text() for change in changes if change.layer in kept], "lost": lost,
-                             "layout": to_layout}}
+            "port_walls": model_walls, "variants": variants, "port_changes": {"kept": kept, "lost": lost}}

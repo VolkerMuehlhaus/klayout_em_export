@@ -3,6 +3,7 @@
 One stackup per layout, chosen once (menu, port dialog or export dialog) and used by every step. It is stored in the
 layout's meta info, so it is saved with the layout, and as the default for new layouts.
 """
+import copy
 import html
 import json
 import os
@@ -13,12 +14,12 @@ import pya
 
 from .export import PORT_LAYERS, marker_box
 from .locate import create_layers, drawn_metals, metals_at, via_layers
-from .pipeline import EM_REGION, META_GROUND, META_OUTPUT, META_STACKUP, export_checks, export_em, region_ports
-from .ports import DIRECTIONS, PROP_KEY, PortSettings, check_ports, collect_ports, ports_of, settings_of
+from .pipeline import EM_REGION, META_GROUND, META_OUTPUT, META_STACKUP, export_checks, export_em
+from .ports import DIRECTIONS, PROP_KEY, SET_KEY, PortSettings, check_ports, collect_ports, ports_of, settings_of
 from .selection import Selection
-from . import layernames
-from .port_changes import describe_port_changes, question, split_changes, split_question
-from .simcfg import describe_variants, em_export_purposes, left_message, own_setup_files
+from . import layernames, pipeline
+from .port_changes import describe_port_changes, is_via
+from .simcfg import describe_variants, em_export_purposes, own_setup_files
 from .layers import polygon_at, region as layer_region
 from .stackup import Stackup, key_text
 from .thermal import (describe_footprints, describe_markers, export_thermal, footprint_summary, heat_sources,
@@ -1177,49 +1178,6 @@ class ExportDialog(pya.QDialog):
         self.ports.setText(_marked(state, headline, "\n".join("• " + n for n in notes)))
 
 
-def _ask(text, details, buttons):
-    """A question with own buttons [(label, answer)], the first one is the default, and Cancel (None)."""
-    box = pya.QMessageBox(pya.Application.instance().main_window())
-    box.setWindowTitle("EM Export")
-    box.setIcon(pya.QMessageBox.Question)
-    box.setText(text)
-    box.setInformativeText(details)
-    widgets = [box.addButton(label, pya.QMessageBox.AcceptRole) for label, _ in buttons]     # kept: see add_form_row
-    cancel = box.addButton(pya.QMessageBox.Cancel)
-    box.setDefaultButton(widgets[0])
-    box.setEscapeButton(cancel)
-    box.exec_()
-    return _answer_of(box.clickedButton(), buttons)
-
-
-def _answer_of(clicked, buttons):
-    """By the button's text: the binding can return another Python object for the same button, and KDE adds a "&" for
-    the keyboard. None for Cancel."""
-    text = "" if clicked is None else clicked.text() if callable(clicked.text) else clicked.text
-    return next((answer for label, answer in buttons if label == text.replace("&", "")), None)
-
-
-def _ask_port_changes(gds_path):
-    """The function for export_em's changed_ports"""
-    name = os.path.basename(os.path.splitext(gds_path)[0] + ".simcfg")
-    return lambda changes, lost: _ask(*question(changes, lost, name))
-
-
-def _store_ports(view, layout, ports, settings):
-    """Give the port shapes in the layout the settings that the designer had changed in the model (one undo step).
-    settings: {port layer: PortSettings}"""
-    if not settings:
-        return
-    backup_original(layout)
-    view.transaction("Port settings from the model")
-    try:
-        for layer, new in settings.items():
-            for shape, _, _ in ports[layer].items:
-                shape.set_property(PROP_KEY, new.encode())
-    finally:
-        view.commit()
-
-
 def export_region():
     view, cv = _current()
     if view is None:
@@ -1253,12 +1211,7 @@ def export_region():
         return
     selected = dialog.completed if dialog.shapes_only() else None
     result = export_em(layout, cell, dialog.stackup, gds_path, layout_technology(layout)[0], box=box,
-                       selection=selected, seeds=ground_seeds(layout), layout_file=cv.filename() or None,
-                       changed_ports=_ask_port_changes(gds_path))
-    if result is None:
-        _status("Not exported", 10)
-        return
-    _store_ports(view, layout, region_ports(layout, cell, dialog.stackup, box, selected), result["port_changes"]["layout"])
+                       selection=selected, seeds=ground_seeds(layout), layout_file=cv.filename() or None)
     simcfg_path, port_list, kept = result["simcfg"], result["port_list"], result["kept_settings"]
     set_layout_value(layout, META_OUTPUT, gds_path, "EM export output file")
     settings = _load_settings()
@@ -1272,9 +1225,7 @@ def export_region():
             "in the .simcfg" + ("; port walls " + ", ".join(result["port_walls"]) if result["port_walls"] else "") +
             ("; the other settings kept" if kept else "") + ")" + describe_port_changes(result["port_changes"]) +
             describe_variants(result["variants"]) +
-            describe_old_scripts(gds_path, simcfg_path, port_list, result["variants"]) +
-            "".join(f"; {note}" for note in result["notes"]), 10)
-    _tell_variants_left(result["variants"], os.path.basename(simcfg_path), tool)
+            describe_old_scripts(gds_path, simcfg_path, port_list, result["variants"]), 10)
     if open_after:
         open_simcfg(simcfg_path, tool)
 
@@ -1283,10 +1234,6 @@ def _export_pieces(view, cv, dialog, gds_path):
     """Export All of a split region (pieces.export_pieces): the whole region and every piece; the problems stop it."""
     from .pieces import export_pieces, stale_piece_folders
     layout, cell = cv.layout(), cv.cell
-    changed = split_changes(gds_path)
-    if changed and _ask(*split_question(changed)) is None:
-        _status("Not exported", 10)
-        return
     result = export_pieces(layout, cell, dialog.stackup, gds_path, layout_technology(layout)[0],
                            seeds=ground_seeds(layout), layout_file=cv.filename() or None)
     if result["problems"]:
@@ -1304,9 +1251,8 @@ def _export_pieces(view, cv, dialog, gds_path):
     names = ", ".join(p["name"] for p in result["set"]["pieces"])
     _status(f"Exported {len(result['set']['pieces'])} pieces ({names}) into {os.path.basename(result['folder'])}, "
             f"and the whole region {os.path.basename(gds_path)} ({len(result['set']['external'])} ports of the "
-            "joined result)" + describe_variants(whole["variants"]) +
-            describe_old_scripts(gds_path, whole["simcfg"], whole["port_list"], whole["variants"]) +
-            "".join(f"; {note}" for note in whole["notes"]), 10)
+            "joined result)" + describe_port_changes(result["port_changes"]) + describe_variants(whole["variants"]) +
+            describe_old_scripts(gds_path, whole["simcfg"], whole["port_list"], whole["variants"]), 10)
     if result["warnings"]:
         pya.MessageBox.info("EM Export", "Exported. Please check:\n\n- " + "\n- ".join(result["warnings"]),
                             pya.MessageBox.Ok)
@@ -1321,7 +1267,6 @@ def _export_pieces(view, cv, dialog, gds_path):
                 shutil.rmtree(path, ignore_errors=True)
             elif os.path.isfile(path):
                 os.remove(path)
-    _tell_variants_left(whole["variants"], os.path.basename(whole["simcfg"]), tool)
     if open_after:
         open_simcfg(whole["simcfg"], tool)
 
@@ -1630,7 +1575,6 @@ def export_thermal_region():
             (f", {lvs['named']} named from LVS" if lvs else "") +
             ("; the other settings kept" if result["kept_settings"] else "") + ")" +
             describe_variants(result["variants"]), 10)
-    _tell_variants_left(result["variants"], os.path.basename(result["tsimcfg"]), tool, "heat sources")
     if dialog.open_after.isChecked():
         open_simcfg(result["tsimcfg"], tool)
 
@@ -1653,12 +1597,6 @@ def describe_old_scripts(gds_path, simcfg_path, port_list, variants):
     handled = linked_scripts(data, simcfg_path) | set(variant_scripts(gds_path, variants["updated"]))
     names = old_scripts(gds_path, port_list, folders, handled)
     return "; old ports: " + ", ".join(names) if names else ""
-
-
-def _tell_variants_left(variants, name, tool, what="ports"):
-    """The one message after an export: other settings files of this layout that were not updated"""
-    if variants["left"]:
-        pya.MessageBox.warning("EM Export", left_message(variants, name, tool, what), pya.MessageBox.Ok)
 
 
 # ---------- ports ----------
@@ -1761,7 +1699,7 @@ class PortDialog(pya.QDialog):
         except ValueError:
             z0 = 50.0
         return PortSettings(self.direction.currentText, self.from_layer.currentText, self.to_layer.currentText,
-                            self.target.currentText, z0, 1.0 if self.excited.isChecked() else 0.0)
+                            self.target.currentText, z0, (self.current.voltage or 1.0) if self.excited.isChecked() else 0.0)
 
 
 def _selected_port_shapes(view, cv):
@@ -1777,8 +1715,43 @@ def _selected_port_shapes(view, cv):
     return shapes
 
 
+def shown_ports(layout, cell, ports, stackup=None):
+    """({port layer: pipeline.ShownPort}, [files that this was read from]): the ports ({layer: Port}) of the last export
+    with the values of its settings file (.simcfg), which holds the model. ({}, []) without an export."""
+    gds_path = native_path(layout_value(layout, META_OUTPUT) or "")
+    if not ports or not gds_path or not os.path.isabs(gds_path):
+        return {}, []
+    from .regions import is_split
+    if is_split(layout, cell):
+        from .pieces import shown_piece_ports
+        return shown_piece_ports(layout, cell, stackup, ports, gds_path)
+    return pipeline.shown_ports(layout, cell, ports, gds_path)
+
+
+def _shown_at(layout, cell):
+    """shown_ports of all ports of cell"""
+    path = stackup_path(layout)
+    stackup = read_stackup(path)[0] if path else None
+    return shown_ports(layout, cell, collect_ports(layout, cell, stackup=stackup), stackup)[0]
+
+
+def use_ports_again(view, cv, ports):
+    """Ports that were removed in the model come back with the next export. ports: [Port]"""
+    shown = _shown_at(cv.layout(), cv.cell)
+    backup_original(cv.layout())
+    view.transaction("Use ports in the model again")
+    try:
+        for port in ports:
+            for shape, _, _ in port.items if port.layer in shown else ():
+                shape.set_property(SET_KEY, shown[port.layer].mark)
+    finally:
+        view.commit()
+
+
 def edit_ports(view, cv, shapes, current=None):
-    """Open the port dialog for [(shape, trans)] and store the result on the shapes. Returns True if applied."""
+    """Open the port dialog for [(shape, trans)] and store the result on the shapes. Returns True if applied. current: the
+    settings of a new port. Without it, the dialog shows the ports as they are in the model (shown_ports), and what is set
+    here goes into the model with the next export."""
     layout, cell = cv.layout(), cv.cell
     if not stackup_path(layout) and not ask_stackup(layout):
         return False
@@ -1791,7 +1764,9 @@ def edit_ports(view, cv, shapes, current=None):
         return common or []
 
     settings = _load_settings()
-    current = current or settings_of(shapes[0][0])
+    layers = [layout.get_info(shape.layer).layer for shape, _ in shapes]
+    shown = _shown_at(layout, cell) if current is None else {}
+    current = current or (shown[layers[0]].settings if layers[0] in shown else None) or settings_of(shapes[0][0])
     if current is None:     # the last port's direction, Z0 and excitation; its layers belong to another place
         last = PortSettings.decode(settings.get("last_port")) or PortSettings()
         current = PortSettings(last.direction, z0=last.z0, voltage=last.voltage)
@@ -1802,8 +1777,14 @@ def edit_ports(view, cv, shapes, current=None):
     backup_original(layout)
     view.transaction("Port settings")
     try:
-        for shape, _ in shapes:
-            shape.set_property(PROP_KEY, new.encode())
+        for (shape, _), layer in zip(shapes, layers):
+            here = copy.copy(new)
+            port = shown.get(layer)
+            if port is not None:
+                if port.values is not None and is_via(port.values) and new.is_via and new.direction == current.direction:
+                    here.direction = port.settings.direction    # not changed in the dialog: each port keeps its own
+                shape.set_property(SET_KEY, port.mark)
+            shape.set_property(PROP_KEY, here.encode())
     finally:
         view.commit()
     settings["last_port"] = new.encode()
@@ -1842,11 +1823,14 @@ def port_overview():
     if not ports:
         pya.MessageBox.info("EM Export", f"Cell {cv.cell.name} has no port shapes on layers 201..299.", pya.MessageBox.Ok)
         return
+    shown = shown_ports(cv.layout(), cv.cell, ports, stackup)[0]
     lines = [f"Ports in cell {cv.cell.name}:"]
     for layer in sorted(ports):
         port = ports[layer]
+        settings = shown[layer].settings if layer in shown else port.settings
         lines.append(f"  port {port.number:2d} (layer {layer}, {port.shapes} shape(s)): "
-                     + (str(port.settings) if port.settings else "no settings"))
+                     + (str(settings) if settings else shown[layer].changed if layer in shown and shown[layer].changed else
+                        "no settings"))
     if stackup is not None:
         problems = check_ports(ports, stackup)
         lines += ["", f"Checked against {os.path.basename(stackup.path)}:"] + (problems or ["all complete"])

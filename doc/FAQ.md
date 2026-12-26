@@ -387,21 +387,25 @@ results of the pieces that did not change.
 
 ### What does the export write?
 
-Three files with the same name: the flat layout (`<name>_em.gds`, stackup layers, ports and the region box), setupEM's settings
+Three files with the same name: the flat layout (`<name>_em.gds`, stackup layers and ports only), setupEM's settings
 (`<name>_em.simcfg`) and the port map (`<name>_em_portmap.json`: which port is which pad or device terminal, and on
 which net). A split region adds a folder `<name>_em_pieces` with one model per piece.
 
 ### I changed the layout. What happens to my setupEM settings?
 
-Export again: everything you set in setupEM (frequencies, mesh, ...) stays; layout, stackup and ports are updated. If you
-changed ports in setupEM, the export asks first.
+Export again: everything you set in setupEM (frequencies, mesh, changed ports, ...) stays; layout and stackup are updated,
+new ports are added and deleted ones removed.
 Then press Create Model before you simulate: the model script still has the old ports until then.
 
 ### I changed a port in setupEM. Is that lost when I export again?
 
-Not without a question. The export lists the ports that you changed and asks: keep the changes for this model, take them
-into the layout, or use the layout's ports. If you keep them, the next exports don't ask again. The exported GDS always has
-the ports of the layout, so if another program reads the ports from the GDS, change them in the layout.
+No. The settings file (`.simcfg`) holds your model, and an export doesn't overwrite what you set there. Save your change in
+setupEM first. The port table in KLayout then shows it too. If you change the same port in KLayout later, the next export
+takes the newer value.
+
+### I removed a port in setupEM. How do I get it back?
+
+In KLayout's port table it is grey, "removed in the model". Right-click it, **Use in the Model Again**, and export.
 
 ### Why should the frequency sweep start at 0?
 

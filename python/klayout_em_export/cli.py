@@ -40,7 +40,7 @@ from klayout_em_export.locate import (drawn_metals, edge_at, gap_at, metals_at, 
 from klayout_em_export.pipeline import (EM_REGION, META_GROUND, META_STACKUP, NoUndo, export_checks,  # noqa: E402
                                         export_em, layout_devices, metals_not_in_stackup, region_ports)
 _layout_devices = layout_devices
-from klayout_em_export.port_changes import DROP, KEEP, split_changes      # noqa: E402
+from klayout_em_export.port_changes import DROP, KEEP      # noqa: E402
 from klayout_em_export.ports import PROP_KEY, PortSettings, port_problems, is_complete            # noqa: E402
 from klayout_em_export.stackup import Stackup                            # noqa: E402
 from klayout_em_export.thermal import export_thermal                      # noqa: E402
@@ -480,9 +480,9 @@ def cmd_devices(request, layout, cell):
 
 def cmd_export(request, layout, cell):
     """Export the region ('box', else the EM region, else the whole cell; 'whole': true ignores the EM region) to
-    'out' (.gds), with the .simcfg and _portmap.json next to it. 'changed_ports': what happens to ports that were changed
-    in the .simcfg after the last export, 'keep' (default) or 'layout' (the layout's ports); 'port_changes' in the result
-    says what was kept and lost. A split region always gets the layout's ports."""
+    'out' (.gds), with the .simcfg and _portmap.json next to it. 'changed_ports': ports that were changed
+    in the .simcfg after the last export stay as they are there, 'keep' (default), or they are those of the layout again,
+    'layout'; 'port_changes' in the result says what was kept and lost."""
     answers = {"keep": KEEP, "layout": DROP}
     if request.get("changed_ports", "keep") not in answers:
         raise RequestError("'changed_ports' is 'keep' or 'layout'")
@@ -497,13 +497,13 @@ def cmd_export(request, layout, cell):
     from klayout_em_export.regions import is_split
     if not request.get("whole") and not request.get("box") and is_split(layout, cell):
         from klayout_em_export.pieces import export_pieces
-        lost = split_changes(out)
-        result = export_pieces(layout, cell, stackup, out, technology, seeds=seeds, layout_file=request["gds"])
+        result = export_pieces(layout, cell, stackup, out, technology, seeds=seeds, layout_file=request["gds"],
+                               changed_ports=answers[request.get("changed_ports", "keep")])
         if result["problems"]:
             raise RequestError("the split region was not exported: " + "; ".join(result["problems"]))
         return {"whole": {k: v for k, v in result["whole"].items() if k not in ("port_list", "port_changes")},
                 "set": result["set"], "warnings": result["warnings"], "folder": result["folder"],
-                "port_changes": {"kept": [], "lost": [f"{name}, {text}" for name, texts in lost.items() for text in texts]}}
+                "port_changes": result["port_changes"]}
     box = None if request.get("whole") else _region_box(request, layout, cell)
     ports = region_ports(layout, cell, stackup, box)
     checks = export_checks(layout, cell, stackup, ports, layout_devices(layout, cell, stackup, technology)[0],
@@ -513,7 +513,6 @@ def cmd_export(request, layout, cell):
     result = export_em(layout, cell, stackup, out, technology, box=box, seeds=seeds, layout_file=request["gds"],
                        changed_ports=answers[request.get("changed_ports", "keep")])
     result.pop("port_list")
-    result["port_changes"].pop("layout")
     result["checks"] = checks
     return result
 

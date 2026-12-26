@@ -131,13 +131,12 @@ The export numbers the ports 1..N without gaps. These are the numbers in the `.s
 necessarily the designer's numbers in the layout: the port map has both. Use the port map when you tell the
 designer which S-parameter is which port.
 
-An export again updates the `.simcfg`: it takes the ports of the layout and keeps the other settings. Ports that the
-designer changed in setupEM since the last export stay changed: `port_changes.kept` in the result lists them, tell the
-designer. With `changed_ports=layout` they become those of the layout, only if the designer wants that. `port_changes.lost`
-lists what could not be kept; the export of a split region keeps none. Other `.simcfg` files in the
-folder that read the same layout get the new ports too, unless their ports had been changed: `variants` in the result
-lists them (`updated`, `left`). Tell the designer about the ones under `left`, their ports no longer fit. Change ports in the
-layout, never in the `.simcfg`.
+An export again updates the `.simcfg`: new ports of the layout are added, deleted ones removed, the other settings stay.
+Ports that the designer changed in setupEM stay changed: `port_changes.kept` in the result lists them, tell the designer.
+With `changed_ports=layout` they become those of the layout, only if the designer wants that. `port_changes.lost` lists what
+could not be kept. Other `.simcfg` files in the folder that read the same layout get the new ports too, each with its own
+changes: `variants` in the result lists them (`updated`). The ones under `left` have older ports: tell the designer.
+Draw and change ports in the layout, not in the `.simcfg`.
 
 ## On to Palace
 

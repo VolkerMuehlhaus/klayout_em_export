@@ -25,33 +25,26 @@
 [gds2sim](https://github.com/VolkerMuehlhaus/gds2sim), and for a thermal export setupThermal or setupSim. The next export
 proposes your last choice, separately for EM and thermal. If the plug-in doesn't find setupSim, it asks once where it is.
 
-**An export asks before it overwrites ports that you changed in setupEM or setupSim.**  
+**Your port changes in setupEM and setupSim stay when you export again.**  
 Until now, a new export replaced the ports in the `.simcfg` with those of the layout, and a port that you had turned,
-removed or given another impedance in setupEM was back without a word. Now the export lists these changes and asks:
+removed or given another impedance in setupEM was back without a word. Now the settings file holds your model, for the
+ports as for the frequencies and the mesh:
 
-- **Keep for This Model**: the changes stay, also at the next exports, without asking again.
-- **Take into Layout**: the ports in your layout get them. Not possible for a removed port and for the direction of a
-  via port: these stay changes of the model.
-- **Use Layout's Ports**: as before, the changes are lost.
+- New ports in the layout are added, deleted ones are removed.
+- What you changed in setupEM or setupSim stays, unless you change it in KLayout after that.
+- The port table and the port settings in KLayout show the same values as setupEM. A port that you removed there is grey;
+  right-click > **Use in the Model Again** brings it back.
 
-Save your changes there before you export. It works from the first export with this version on, also for models that you exported with an older one. The export of
-a split region always takes the ports of the layout, but it now tells you first which changes get lost.
+Save your changes there before you export. It also works for models that you exported with an older version.
 
 **A new export also updates your other models of the same layout.**  
 You can keep several settings files for one exported layout, for example `coil_em.simcfg` and `coil_fine.simcfg` with a
 finer mesh. Until now, a new export wrote the new ports only into `coil_em.simcfg`. Now the other files in the folder get
-them too, with the stackup, cell and port walls. Their own settings stay: frequencies, mesh, simulator, and a stackup
-that you chose for that file. The thermal export does the same: the heat sources follow their devices, and each file
-keeps its own powers and fixed temperatures.
+them too, with the stackup, cell and port walls. Their own settings stay: frequencies, mesh, simulator, port changes, and
+a stackup that you chose for that file. The thermal export does the same: the heat sources follow their devices, and each
+file keeps its own powers and fixed temperatures.
 
-A file whose ports you changed, also their impedance, is left as it is. A message names it if the export changed the
-ports. After an update, press Create Model in setupEM again: the model script still has the old ports.
-
-**The exported GDS describes the model by itself.**  
-The export now also writes the number of each port, the exported area (a box on layer 800/0), the sides with port walls
-and the name of the stackup into the GDS. A program can then find all of this in the GDS alone. Nothing changes in your
-work with setupEM: it reads the `.simcfg` as before, and the metal, the ports and the `.simcfg` are the same. If you open
-an exported layout in KLayout, the panel now shows its region.
+After an update, press Create Model again: the model script still has the old ports.
 
 ### Changed
 
