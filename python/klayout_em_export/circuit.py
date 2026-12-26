@@ -169,14 +169,20 @@ def portmap_technology(path):
 
 
 def run_wrapper(python, portmap, snp, output, simulator, em, pdk):
-    """(ok, report) of tools/spice_wrapper.py."""
+    """(ok, report) of tools/spice_wrapper.py. It runs in its own folder: "python -m snp2le" looks for modules in the
+    current folder first, so not in a folder of the user, and not in KLayout's."""
+    # relative paths no longer fit there; an empty one stays empty, and a python without a folder is found on the PATH
+    portmap, snp, output, pdk = (gui.native_path(os.path.abspath(path)) if path else path
+                                 for path in (portmap, snp, output, pdk))
+    if os.path.dirname(python):
+        python = gui.native_path(os.path.abspath(python))
     command = [python, WRAPPER, portmap, snp, "-o", output, "--simulator", simulator, "--em", em]
     if pdk:
         command += ["--pdk", pdk]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         result = subprocess.run(command, capture_output=True, text=True, env=gui.program_env(), timeout=900,
-                                creationflags=flags)
+                                creationflags=flags, cwd=os.path.dirname(WRAPPER))
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, f"Failed to run {python}:\n{e}"
     report = (result.stdout + result.stderr).strip()

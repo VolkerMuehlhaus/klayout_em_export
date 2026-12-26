@@ -872,8 +872,9 @@ def _program(tool, settings):
 
 
 # where a KLayout with its own libraries, such as the one of Door, sets its folder: lists of folders, and single folders
+# or files (SSL_CERT_FILE: KLayout on Windows, if the user has not set it)
 _LIBRARY_PATHS = ("LD_LIBRARY_PATH", "QT_PLUGIN_PATH", "RUBYLIB")
-_LIBRARY_FOLDERS = ("TCL_LIBRARY", "TK_LIBRARY", "KLAYOUT_PYTHONHOME")
+_LIBRARY_FOLDERS = ("TCL_LIBRARY", "TK_LIBRARY", "KLAYOUT_PYTHONHOME", "SSL_CERT_FILE")
 
 
 def program_env(env=None, klayout=None, windows=os.name == "nt"):
@@ -913,14 +914,17 @@ def _path_parts(path, windows):
 
 
 def open_simcfg(simcfg_path, tool=None):
-    """Open simcfg_path in tool (default: open_with())."""
+    """Open simcfg_path in tool (default: open_with()). The program starts in the folder of the file: KLayout's current
+    folder can be its own program folder, where Windows looks for programs before the PATH."""
+    simcfg_path = native_path(os.path.abspath(simcfg_path))     # a relative path no longer fits in the other folder
     settings = _load_settings()
     tool = tool or open_with(settings)
     exe = _program(tool, settings)
     if not exe:
         return
     try:
-        process = subprocess.Popen(launch_command(tool, exe, simcfg_path), env=program_env())
+        process = subprocess.Popen(launch_command(tool, native_path(os.path.abspath(exe)), simcfg_path),
+                                   env=program_env(), cwd=os.path.dirname(simcfg_path))
     except OSError as e:
         pya.MessageBox.critical("EM Export", f"Failed to start {tool}:\n{e}", pya.MessageBox.Ok)
         return
