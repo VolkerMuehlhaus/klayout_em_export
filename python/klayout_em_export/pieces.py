@@ -269,7 +269,7 @@ def export_pieces(layout, cell, stackup, gds_path, technology, seeds=(), layout_
     whole_box = union_box(pieces).to_dtype(layout.dbu)
     outer = outer_ports(layout, cell, stackup, pieces, cuts)
     whole = export_em(layout, cell, stackup, gds_path, technology, box=whole_box, seeds=seeds,
-                      layout_file=layout_file, ports=outer)
+                      layout_file=layout_file, ports=outer, pieces=pieces)
     with open(whole["simcfg"]) as f:
         main_values = json.load(f).get("saved_values", {})
     frequency = {k: main_values[k] for k in FREQUENCY_KEYS if k in main_values}

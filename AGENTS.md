@@ -115,7 +115,9 @@ These crash KLayout without a Python error, or behave differently in the GUI:
 
 The reasons are in ARCHITECTURE.md section 7. Do not change these without asking the user:
 
-- Port settings format (property 200) and the property keys 200, 201, 202: saved layouts depend on them.
+- Port settings format (property 200) and the property keys 200 to 205: saved layouts depend on them.
+- The entries of an export (`gds_entries.py`, keys 206, 209, 210; 207 and 208 are planned for heat sources): other
+  programs read them. No region box in the GDS of a piece (ARCHITECTURE.md section 5).
 - Port layers 201..299 minus the stackup's own layers; exported ports numbered 1..N without gaps.
 - Via port direction chosen at the export so every signal metal is on the same end; the port map fields
   (`direction`, `net`, `signal_layer`, `device`, `terminal`) that `tools/spice_wrapper.py` reads.

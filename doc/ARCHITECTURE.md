@@ -70,6 +70,7 @@ modules only collect input and call the core.
 | `tech/` | The PDK specifics, one module per technology (see [Technologies](#technologies)): `ihp_sg13.py` (which cells are devices, their terminals, the device level for the ground check, panel texts; needs pya), `ihp_sg13_circuit.py` (device models, terminal order and model libraries for the circuit wrapper; plain Python, imported by `tools/spice_wrapper.py`), `generic.py` / `generic_circuit.py` (no device support). `tech.for_layout` chooses the technology. |
 | `selection.py` | The selected shapes, flattened, completed with connecting vias and touching port shapes. |
 | `export.py` | Writes one flat cell with only the stackup's layers and the port layers, clipped and merged. |
+| `gds_entries.py` | The entries of an export in its GDS (port numbers, region box, port walls, stackup name), see [What the export stores in its GDS](#what-the-export-stores-in-its-gds). |
 | `simcfg.py` | Writes or updates setupEM's `.simcfg`, and the other settings files of the same exported layout (`update_variants`; for `.tsimcfg` files it is in `thermal.py`). |
 | `thermal.py` | The thermal export for setupThermal / gds2palace's Elmer thermal mode: the devices stay as drawn, each gets one heat source (the technology's `heat_area`) on a marker layer of its own; writes the `.tsimcfg` and `_thermalmap.json`. See [Thermal export](#thermal-export). |
 | `update.py` | Check for Updates: the latest GitHub release tag of the original repo against `__version__`, the CHANGES.md sections in between (at that tag), a development checkout (`.git` in the package folder: KLayout removes it on install) or a Salt Mine install. Standard library only (urllib, no pya); installs nothing. |
@@ -177,7 +178,8 @@ settings file and opening setupEM / EMStudio, and `cli.py` the request handling.
 6. **Write the GDS** (`export.export_flat`): flat, only stackup layers and port layers, metal merged per layer and
    cut at the box, dropped layers reported. Port shapes are copied uncut and unmerged (zero-width lines would not
    survive merging) with their properties; only the direction in property 200 becomes that of step 5
-   (`ports.export_properties`), as in the `.simcfg`. The design layout keeps the drawn direction.
+   (`ports.export_properties`), as in the `.simcfg`. The design layout keeps the drawn direction. The entries of
+   [What the export stores in its GDS](#what-the-export-stores-in-its-gds) are added here too.
 7. **Write `<name>.simcfg`** (`simcfg.write_simcfg`) with the complete ports only, and **`<name>_portmap.json`**
    (`ports.port_map`).
 8. Optionally open the `.simcfg` in setupEM (`setupEM -simcfg <file>`), as chosen in the export dialog.
@@ -196,8 +198,8 @@ settings file and opening setupEM / EMStudio, and `cli.py` the request handling.
 
 ### Output files
 
-- **`<name>.gds`**: one cell, the stackup's GDS layers (derived layers by their sources) and the renumbered port
-  layers.
+- **`<name>.gds`**: one cell, the stackup's GDS layers (derived layers by their sources), the renumbered port
+  layers and the region box, see below.
 - **`<name>.simcfg`**: setupEM's format (`application: setupEM`, `saved_values` with `GdsFile`, `SubstrateFile`,
   `cellname`, `purpose`, `unit`; `ports` as setupEM stores them). A new file has only these; setupEM fills the
   rest from its preferences. An existing setupEM file is updated: files, cell, purpose and ports are replaced,
@@ -207,6 +209,33 @@ settings file and opening setupEM / EMStudio, and `cli.py` the request handling.
   `ground_net`, `signal_layer`, `net_name` (the net's label in the layout, `connectivity.net_labels` and
   `port_net_names`; Create Circuit's pin names). Plus `devices`: pcell and parameters of each replaced device. This file is the
   only link between the `.snp` and the devices for Create Circuit.
+
+### What the export stores in its GDS
+
+What comes from the layout is in the exported GDS too, so a program can build the model without the `.simcfg`
+(`gds_entries.py`). The `.simcfg` stays as it is, and setupEM reads only that.
+
+| GDS property | On | Text |
+| --- | --- | --- |
+| 200 | port shape | the port's settings, as in the layout, with the exported direction |
+| 206 | port shape | `number:12`: the port's number in the `.simcfg` and in the `.snp`. Not always layer − 200: the stackup's own layers in the port range are skipped. |
+| 203 | region box, 800/0 | `p1`, `p2`, ...: only for a split region, one box per piece |
+| 209 | region box, 800/0 | `model:v=1;kind=em;purpose=0;walls=xmin,xmax;needs=walls`: version of the entries, kind of model, GDS datatypes, sides with port walls (left out without any), and what a program must know to build this model |
+| 210 | region box, 800/0 | `stackup:SG13G2_FEM_200um.xml`: the file name, without folder |
+
+- The region box is the exported area: the EM region box, the bounding box of the selected shapes, or the whole cell.
+- Property 209 is the seal: only the export writes it. It says that the ports in the file are final and complete: numbers
+  1..N in the order of the port layers, the same settings on all shapes of a port. A port shape without a number is not
+  in the model (incomplete settings). In a file without the seal, the numbers don't count.
+- A program ignores properties and keys that it doesn't know, except words in `needs`: then it must not build the
+  model. The only word today is `walls`.
+- A text longer than 126 characters, or a stackup name with a semicolon, is left out, never cut. The export says so
+  (`notes` in the result).
+- The GDS of a **piece** of a split region has the port numbers but no region box, so it has no seal. setupEM 0.28.0
+  takes the bounding box of all shapes in it as the edge of the metal, to find the ports on a port wall
+  (`piece_set.ports_on_edge`). With a box larger than the metal it would find none and make that side a PEC wall.
+- gds2palace, gds2openEMS, setupEM and gds_prepare_for_EM read only the stackup's layers and the ports: the model
+  is the same with and without the region box.
 
 ## 6. From EM result to circuit
 
@@ -539,7 +568,7 @@ sg13g2 technology (no SG13_dev library, no SG13 menu).
 | Thermal export | `test_thermal.py`: the cascode, one heat source per device equal to the PDK's heat shapes, marker layers past 299 around the stackup's, no ports or REF patches, export again keeps powers, boundaries and instance names; names from IHP's LVS deck, flat and with a subcircuit (PDK and `klayout_em_export_tests/testcases/lvs_cascode` needed) |
 | Version | `test_version.py` (plain Python): `grain.xml` and `__version__` agree (the EM panel's title shows it), the user's guide names it; `test_update.py` (plain Python, no network: a fake fetch): Check for Updates with a newer, the same and an older release, the change log shown, a failed request |
 | Stackup parser | `test_stackup_drift.py` (plain Python): z positions against gds2palace's `util_stackup_reader.py` for every stackup in the sibling repos `gds2palace_ihp_sg13g2` and `EMStudio` |
-| Ports | `test_ports.py`, `test_locate.py`, `test_numbering.py`, `test_portlayers.py`, `test_boundary.py`, `test_export_directions.py` (the exported GDS and the `.simcfg` have the same port settings: whole cell, box, selection, split region) |
+| Ports | `test_ports.py`, `test_locate.py`, `test_numbering.py`, `test_portlayers.py`, `test_boundary.py`, `test_export_directions.py` (the exported GDS and the `.simcfg` have the same port settings: whole cell, box, selection, split region), `test_gds_entries.py` (the model read from the GDS alone is that of the `.simcfg`, also after a second export of an export) |
 | Ground and nets | `test_ground.py`, `test_unconnected.py`, `test_density.py` (Fill Density Holes and Merge Metal: the rule, what is merged and what stays, exact geometry on the FMD layouts if present), `test_dummyfill.py` (Remove Dummy Fill: what is fill and what stays, vias and devices unchanged on the FMD layouts) |
 | Devices | `test_devices.py`, `test_mosfets.py`, `test_resistors.py`, `test_replaced_devices.py` (selection patches, ground voting, moved devices) (PDK needed) |
 | Thermal panel | `test_panel_thermal.py`: the Thermal tab on the cascode: EM steps hidden, the heat sources with the export's layers, names from the LVS database or else the last export, a missing LVS database, the placeholder boundary and a chosen one, the EM region box (PDK and `lvs_cascode` needed) |

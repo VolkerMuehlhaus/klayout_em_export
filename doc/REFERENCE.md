@@ -217,6 +217,9 @@ In detail:
      (without the stackup's own layers in that range, e.g. SUBGND on 210 or 250); `<name>_portmap.json` maps them
      back to the layout's port numbers (the dialog shows the map when numbers change). Reason: after Palace,
      `combine_extend_snp` takes the highest port number as the port count and fills missing ports with |S| = 1.
+   - The exported GDS also has a box on 800/0, the exported area, and as GDS properties the port numbers, the sides with
+     port walls and the stackup's name, for programs that read only the GDS
+     ([ARCHITECTURE](ARCHITECTURE.md#what-the-export-stores-in-its-gds)). setupEM reads the `.simcfg`.
    - Exporting again updates an existing `.simcfg`: the GDS file, stackup, cell and ports are set, everything
      else (frequencies, mesh, ... saved with setupEM's Save Config) is kept. The ports always come from the
      layout, where they are defined.

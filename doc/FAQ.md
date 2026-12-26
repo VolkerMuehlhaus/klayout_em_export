@@ -387,7 +387,7 @@ results of the pieces that did not change.
 
 ### What does the export write?
 
-Three files with the same name: the flat layout (`<name>_em.gds`, stackup layers and ports only), setupEM's settings
+Three files with the same name: the flat layout (`<name>_em.gds`, stackup layers, ports and the region box), setupEM's settings
 (`<name>_em.simcfg`) and the port map (`<name>_em_portmap.json`: which port is which pad or device terminal, and on
 which net). A split region adds a folder `<name>_em_pieces` with one model per piece.
 

@@ -15,6 +15,7 @@ import pya
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from klayout_em_export import tech
 from klayout_em_export.export import EM_REGION, marker_box
+from klayout_em_export.gds_entries import NUMBER_KEY
 from klayout_em_export.pieces import export_pieces
 from klayout_em_export.pipeline import export_em
 from klayout_em_export.ports import DEVICE_INFO_KEY, DEVICE_KEY, PROP_KEY, PortSettings
@@ -142,8 +143,9 @@ check(all([b for b, _ in shapes[new]] == [b for b, _ in before[old]] for old, ne
 props = shapes[203][0][1]
 check([props.get(k) for k in (DEVICE_KEY, DEVICE_INFO_KEY)] == [tag[1], info[1]], "device name and data are kept")
 check([p for _, p in shapes[204]] == [{PROP_KEY: "port:dir=-Z;from=Metal2;to=Metal5;z0=50;v=0;note=mine",
-                                       OWNER_KEY: "p2"}] * 2, "only the direction changes in the port's settings")
-check(shapes[205][0][1] == before[206][0][1], "an in-plane port is as drawn")
+                                       OWNER_KEY: "p2", NUMBER_KEY: "number:4"}] * 2,
+      "only the direction changes in the port's settings; the port has its number")
+check(shapes[205][0][1] == {**before[206][0][1], NUMBER_KEY: "number:5"}, "an in-plane port is as drawn")
 check(shapes[206][0][1] == {}, "a port without settings has none in the export")
 
 # ---------- 1b. the same layout as a split region ----------

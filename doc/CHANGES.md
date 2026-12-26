@@ -30,6 +30,12 @@ keeps its own powers and fixed temperatures.
 A file whose ports you changed, also their impedance, is left as it is. A message names it if the export changed the
 ports. After an update, press Create Model in setupEM again: the model script still has the old ports.
 
+**The exported GDS describes the model by itself.**  
+The export now also writes the number of each port, the exported area (a box on layer 800/0), the sides with port walls
+and the name of the stackup into the GDS. A program can then find all of this in the GDS alone. Nothing changes in your
+work with setupEM: it reads the `.simcfg` as before, and the metal, the ports and the `.simcfg` are the same. If you open
+an exported layout in KLayout, the panel now shows its region.
+
 ### Changed
 
 - gds2palace 0.17.0 ships its stackups for IHP's default chip height of 300 µm, and two of them have new names:

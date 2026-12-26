@@ -1212,7 +1212,8 @@ def export_region():
     _save_settings(settings)
     _status(f"Exported {gds_path} and {os.path.basename(simcfg_path)} ({len(port_list)} of {result['ports']} port(s) "
             "in the .simcfg" + ("; port walls " + ", ".join(result["port_walls"]) if result["port_walls"] else "") +
-            ("; setupEM's other settings kept" if kept else "") + ")" + describe_variants(result["variants"]), 10)
+            ("; setupEM's other settings kept" if kept else "") + ")" + describe_variants(result["variants"]) +
+            "".join(f"; {note}" for note in result["notes"]), 10)
     _warn_stale_scripts(gds_path, simcfg_path, port_list, tool if open_after else None, result["variants"])
     if open_after:
         open_simcfg(simcfg_path, tool)
@@ -1239,7 +1240,8 @@ def _export_pieces(view, cv, dialog, gds_path):
     names = ", ".join(p["name"] for p in result["set"]["pieces"])
     _status(f"Exported {len(result['set']['pieces'])} pieces ({names}) into {os.path.basename(result['folder'])}, "
             f"and the whole region {os.path.basename(gds_path)} ({len(result['set']['external'])} ports of the "
-            "joined result)" + describe_variants(whole["variants"]), 10)
+            "joined result)" + describe_variants(whole["variants"]) +
+            "".join(f"; {note}" for note in whole["notes"]), 10)
     if result["warnings"]:
         pya.MessageBox.info("EM Export", "Exported. Please check:\n\n- " + "\n- ".join(result["warnings"]),
                             pya.MessageBox.Ok)

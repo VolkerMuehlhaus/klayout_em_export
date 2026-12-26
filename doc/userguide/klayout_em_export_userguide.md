@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-12-20, plug-in version 0.9.1
+Document version: 2026-12-26, plug-in version 0.9.1
 
 ## Contents
 
@@ -617,7 +617,7 @@ Press **Export**. You get three files, e.g. for `cascode_em.gds`:
 
 | File | Content |
 | --- | --- |
-| `cascode_em.gds` | the flat layout: stackup layers and ports only, devices removed below their pins |
+| `cascode_em.gds` | the flat layout: stackup layers, ports and the region box (800/0), devices removed below their pins |
 | `cascode_em.simcfg` | setupEM's settings: layout, cell, stackup, ports |
 | `cascode_em_portmap.json` | which port is what: pad, or which terminal of which device, and each port's net |
 
@@ -1469,7 +1469,8 @@ Check both before the export.
 
 ### Stored in the layout
 
-Saving the layout keeps its EM setup. The export copies none of this into `<name>_em.gds`.
+Saving the layout keeps its EM setup. The exported layout has the port settings and the replaced devices' data too, but
+not the meta info.
 
 | What | Where |
 | --- | --- |
@@ -1480,6 +1481,10 @@ Saving the layout keeps its EM setup. The export copies none of this into `<name
 | Piece of a cut port | GDS property 204 on ports made at a cut between two pieces |
 | Stackup, last export, ground marks | layout meta info `klayout_em_export.stackup`, `.output`, `.ground` |
 | Last thermal export, LVS database | layout meta info `klayout_em_export.thermal_output`, `.lvsdb` |
+
+**Only in the exported layout:** the export adds what belongs to the model, for programs that read the GDS without the
+`.simcfg`: the port numbers (GDS property 206 on the port shapes), and on the box on 800/0 the sides with port walls
+(209) and the stackup's name (210).
 
 **Your original file is kept.** The first time the plug-in changes a layout that has none of its data yet (you
 place a port, choose a stackup, mark ground, replace devices, ...), it copies the layout file as it is on disk to

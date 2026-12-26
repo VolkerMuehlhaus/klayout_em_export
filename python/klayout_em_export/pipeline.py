@@ -11,8 +11,10 @@ from .connectivity import check_ground, net_labels, port_net_names, port_nets
 from .devices import device_shapes, find_devices, mark_replaced, orphaned_tags, unconnected_terminals
 from .boundary import port_wall_sides
 from .export import EM_REGION, export_flat   # noqa: F401  (EM_REGION is this module's public name for it)
+from .gds_entries import model_entries
 from .ports import (check_ports, collect_ports, export_directions, export_numbering, export_port_numbers,
                     export_properties, is_complete, port_map, ports_of, simcfg_ports)
+from .regions import PIECE_KEY
 from .simcfg import em_export_purposes, own_setup_files, read_simcfg, update_variants, write_simcfg
 
 # persisted layout meta info, saved with the layout (gui.py also mirrors it into the settings file)
@@ -129,17 +131,20 @@ def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, lay
 
 
 def export_em(layout, cell, stackup, gds_path, technology, box=None, selection=None, seeds=(), layout_file=None,
-              ports=None):
+              ports=None, pieces=None):
     """Export the region (selection: a completed selection.Selection, else box, a DBox in µm, else the whole cell)
     to gds_path, with <name>.simcfg and <name>_portmap.json next to it. technology: the tech module (its NAME goes
     into the port map, Create Circuit reads it). Returns a dict: gds, simcfg, portmap, cellname, ports (in the
     region), simcfg_ports (complete ones, in the .simcfg), kept_settings (setupEM's own settings kept),
     port_list (the .simcfg ports), purposes (the datatypes kept, em_export_purposes: the previous .simcfg's and those of
     the user's own setup files for layout_file), report (what export_flat kept and dropped), variants (the other
-    settings files of this exported layout, updated or left as they are: simcfg.update_variants).
+    settings files of this exported layout, updated or left as they are: simcfg.update_variants), notes (texts: what the
+    GDS could not store, gds_entries).
     Raises ValueError if the ports can't be numbered (export_numbering).
-    ports ({layer: Port}): the ports of this export, instead of all ports touching the region (a piece of a split
-    region, export_pieces); only their layers are written then."""
+    ports ({layer: Port}): the ports of this export, instead of all ports touching the region (a split region,
+    export_pieces); only their layers are written then. pieces ([regions.Piece]): with ports, the pieces of the whole
+    region, for its region boxes. Without pieces, the export is a piece, and its GDS gets no region box: setupEM
+    (0.28.0, piece_set.ports_on_edge) takes the bounding box of all its shapes as the edge of the metal."""
     given = ports is not None
     if not given:
         ports = region_ports(layout, cell, stackup, box, selection)
@@ -155,19 +160,24 @@ def export_em(layout, cell, stackup, gds_path, technology, box=None, selection=N
     labels = net_labels(layout, cell, set(check.metals), getattr(technology, "NET_LABEL_DATATYPES", None))
     net_names = port_net_names(ports, nets, net_shapes, labels)
     directions = export_directions(ports, nets, stackup)    # every via port: signal metal on the same end
-    # the GDS and the .simcfg get the same directions
-    if selection is not None:
-        result = export_flat(layout, cell, stackup, gds_path, selection=selection, purposes=purposes,
-                             port_layers=numbering, remove=remove, port_properties=export_properties(directions))
-    else:
-        result = export_flat(layout, cell, stackup, gds_path, box=box, purposes=purposes, port_layers=numbering,
-                             remove=remove, numbered_ports_only=given, port_properties=export_properties(directions))
     port_list = simcfg_ports(ports, numbering, directions)
     # in-plane ports on the region's edge: those sides are port walls (ports made with Create Proposed Ports as
     # port walls, or drawn by hand there)
     region = (selection.bbox() if selection is not None else box.to_itype(layout.dbu) if box is not None
               else cell.bbox())
     walls = port_wall_sides(ports, region)
+    # what a program needs that reads only the GDS: the ports as in the .simcfg, and the region box with the entries
+    region_boxes, notes = [], []
+    if (pieces or not given) and region.width() and region.height():
+        entries, notes = model_entries("em", purposes, walls, stackup.path)
+        region_boxes = ([(piece.box, [[PIECE_KEY, piece.name]] + entries) for piece in pieces] if pieces
+                        else [(region, entries)])
+    more = {"purposes": purposes, "port_layers": numbering, "remove": remove, "region_boxes": region_boxes,
+            "port_properties": export_properties(ports, numbering, directions)}
+    if selection is not None:
+        result = export_flat(layout, cell, stackup, gds_path, selection=selection, **more)
+    else:
+        result = export_flat(layout, cell, stackup, gds_path, box=box, numbered_ports_only=given, **more)
     previous = read_simcfg(base + ".simcfg")
     kept = write_simcfg(base + ".simcfg", gds_path, stackup.path, result.cellname, ports=port_list, purpose=purposes,
                         port_walls=walls)
@@ -181,4 +191,4 @@ def export_em(layout, cell, stackup, gds_path, technology, box=None, selection=N
     return {"gds": gds_path, "simcfg": base + ".simcfg", "portmap": base + "_portmap.json",
             "cellname": result.cellname, "ports": len(ports), "simcfg_ports": len(port_list),
             "kept_settings": kept, "port_list": port_list, "purposes": list(purposes), "report": result.report(),
-            "port_walls": walls, "variants": variants}
+            "port_walls": walls, "variants": variants, "notes": notes}

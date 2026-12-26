@@ -11,6 +11,7 @@ import re
 import pya
 
 from .export import EM_REGION, marker_box, port_layer_numbers
+from .gds_entries import NUMBER_KEY, number_entry
 from .locate import drawn_metals, metals_at
 from .regions import OWNER_KEY, region_shapes
 from .simcfg import port_entry
@@ -257,14 +258,30 @@ def with_direction(text, direction):
     return re.sub(r"(?<=[:;])dir=[^;]*", f"dir={direction}", text, count=1)
 
 
-def export_properties(directions):
-    """{layout port layer: function} for export_flat's port_properties: the exported port shapes get the direction
-    of export_directions, the one that the .simcfg has, so a program that reads the ports from the GDS gets the same
-    model. The other properties (device, piece, ...) stay."""
-    def function(direction):
-        return lambda properties: [[key, with_direction(value, direction) if key == PROP_KEY else value]
-                                   for key, value in properties]
-    return {layer: function(direction) for layer, direction in directions.items()}
+def export_properties(ports, numbering, directions=None):
+    """{(layout port layer, datatype): function} for export_flat's port_properties: the exported port shapes get what
+    the .simcfg says, so a program that reads the ports from the GDS gets the same model. Every shape of a complete port
+    has the port's settings, with the direction of export_directions, and its number (gds_entries). A port that is not
+    in the .simcfg has no number. The other properties (device, piece, ...) stay."""
+    numbers = export_port_numbers(numbering)
+
+    def function(layer, port):
+        direction = (directions or {}).get(layer)
+
+        def exported(properties):
+            found = [[key, value] for key, value in properties if key != NUMBER_KEY]    # one of an export: old
+            own = next((value for key, value in found if key == PROP_KEY), None)
+            if is_complete(port):
+                same = PortSettings.decode(own)
+                if same is None or same.encode() != port.settings.encode():     # none, or not the port's
+                    own = port.settings.encode()
+                    found = [[PROP_KEY, own]] + [entry for entry in found if entry[0] != PROP_KEY]
+                found.append(number_entry(numbers[layer]))
+            if direction:
+                found = [[key, with_direction(value, direction) if key == PROP_KEY else value] for key, value in found]
+            return found
+        return exported
+    return {(layer, 0): function(layer, port) for layer, port in ports.items()}
 
 
 def export_port_numbers(numbering):
