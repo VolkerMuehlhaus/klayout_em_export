@@ -533,7 +533,9 @@ else from setupEM.
 **Ports changed in the model.** The layout defines the ports, a change in setupEM is an exception, and no export drops it
 without a question. The GDS says what was exported, the `.simcfg` what is simulated. `port_changes.py` compares three
 versions of each port: what the last export wrote (`exported` in the port map; in port maps up to 0.9.1 it is read from
-`settings` and `direction`), the `.simcfg`, and what this export would write. A value that only the designer changed can
+`settings` and `direction`), the model, and what this export would write. The model is the `.simcfg`, or the linked model
+script if it was saved later than the last export and the `.simcfg`: setupEM saves only the script once there is one. An
+older script has the ports of an earlier export, which are no changes. A value that only the designer changed can
 be kept, all others follow the layout; if the layout changed the same value, the question comes again. `kept` in the port
 map is what the designer has decided, so it is not asked twice. Without this, the choice would be a question at every
 export, or a loss. The direction of a via port can't go into the layout, because `ports.export_directions` chooses it at

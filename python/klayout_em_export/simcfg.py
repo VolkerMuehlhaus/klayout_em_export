@@ -223,10 +223,12 @@ def update_variants(path, previous, layout=None):
             continue
         name = os.path.basename(other)
         try:
-            follows = previous is not None and "pieces" not in data and \
-                _ports_by_number(data.get("ports"), True) == _ports_by_number(previous.get("ports"), True)
-            of_layout = previous is not None and "pieces" not in data and not follows and layout_before is not None and \
+            whole = previous is not None and "pieces" not in data
+            # the layout first: a change that the designer keeps can come from a script, then path had the layout's ports
+            of_layout = whole and layout_before is not None and \
                 _ports_by_number(data.get("ports"), True) == _ports_by_number(layout_before, True)
+            follows = whole and not of_layout and \
+                _ports_by_number(data.get("ports"), True) == _ports_by_number(previous.get("ports"), True)
             fits = _ports_by_number(data.get("ports")) in (new_ports, _ports_by_number(layout_now))
         except (KeyError, TypeError, ValueError):       # a port list that nobody can read
             follows = of_layout = fits = False

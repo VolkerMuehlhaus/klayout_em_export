@@ -5,7 +5,7 @@ the export wrote is a change of the designer: the next export must not drop it w
 export (<name>_portmap.json) says what was exported, so three versions of a port are compared:
 
   exported   what the last export wrote (port map: "exported", in older port maps "settings" and "direction")
-  model      what the .simcfg has now
+  model      what the .simcfg has now, or the model script, if setupEM saved the change there (_saved_ports)
   layout     what this export would write
 
 Compared are three values of a port: its connection (direction and layers), Z0 and excitation. A value that only the
@@ -17,6 +17,7 @@ Port numbers always are those of the layout, because the port map and Create Cir
 import json
 import os
 
+from .modelcheck import linked_scripts, script_ports
 from .ports import PortSettings
 from .simcfg import port_entry, read_simcfg
 
@@ -74,6 +75,22 @@ def _exported(row):
     return entry
 
 
+def _saved_ports(base, simcfg):
+    """The ports of the model as saved last. After Create Model, setupEM edits the model script, and Save writes only that:
+    then the linked script counts. Only if it was saved after the last export and after the .simcfg: an older script has
+    the ports of an export before, not changes of the designer."""
+    def saved(path):
+        return os.stat(path).st_mtime_ns
+
+    newest = max(saved(base + "_portmap.json"), saved(base + ".simcfg"))
+    scripts = [path for path in linked_scripts(simcfg, base + ".simcfg") if os.path.isfile(path) and saved(path) > newest]
+    for path in sorted(scripts, key=saved, reverse=True):
+        ports = script_ports(path, base + ".gds")
+        if ports:
+            return ports
+    return simcfg.get("ports")
+
+
 class Previous:
     """The last export with this name (base: path without extension), and what became of its ports in the .simcfg."""
 
@@ -81,14 +98,15 @@ class Previous:
         self.gds = base + ".gds"
         self.cell = None
         self.rows = {}              # {port layer in the layout: row of the port map}
-        self.model = {}             # {port layer in the layout: its entry in the .simcfg}
+        self.model = {}             # {port layer in the layout: its entry in the .simcfg or the model script}
         self.changed = []           # port layers in the layout whose ports are not as exported
         self.lost = []              # texts: changes that no export can keep
         try:
             with open(base + "_portmap.json", encoding="utf-8") as f:
                 portmap = json.load(f)
             rows = {int(row["layout_layer"]): row for row in portmap["ports"]}
-            entries = (read_simcfg(base + ".simcfg") or {}).get("ports")
+            simcfg = read_simcfg(base + ".simcfg")
+            entries = _saved_ports(base, simcfg) if simcfg else None
             if not entries:         # no settings file, or one without any port: nothing that somebody changed
                 return
             by_layer = {int(entry["source_layernum"]): entry for entry in entries}

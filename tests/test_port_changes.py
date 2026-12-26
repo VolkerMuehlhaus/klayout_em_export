@@ -1,7 +1,7 @@
 # Batch test (KLayout -z -nc -rx -r): ports that the designer changed in the .simcfg after an export (port_changes.py).
 # The next export asks before it writes over them, and only once.
 #  1. Unchanged ports, a changed Z0 and direction, the four answers.  2. Removed ports and ports without settings.
-#  3. The layout was changed too, ports with other layers.  4. Port maps of 0.9.1.  5. What can't be kept, split regions.
+#  3. The layout was changed too, ports with other layers, changes in the model script.  4. Port maps of 0.9.1.  5. What can't be kept, split regions.
 # Output: OUT (default: a temp folder, see testpaths.py).
 import json
 import os
@@ -280,6 +280,80 @@ m.cell.shapes(m.layout.layer(201, 0)).clear()
 m.export(KEEP)
 check(m.asked == [([], ["port 1: it is not in the exported layout any more"])] and
       {number: port[5] for number, port in m.ports().items()} == {1: 50, 2: 50, 3: 50}, "a deleted port: said, and no other port gets its change")
+
+print("--- 3b. the change is in the model script")
+# after Create Model, setupEM edits the script, and Save writes only that
+def script(m, ports, seconds, name="line_em.py", more=""):
+    """The model script with these ports, saved so many seconds after the export (negative: before it)"""
+    path = os.path.join(m.folder, name)
+    call = "simulation_ports.add_port(simulation_setup.simulation_port(%s))"
+    with open(path, "w") as f:
+        f.write("\n".join(["settings['GdsFile'] = 'line_em.gds'"] + [call % ", ".join(
+            f"{key}={value!r}" for key, value in port.items() if value is not None) for port in ports] + [more]))
+    time = os.stat(m.portmap).st_mtime + seconds
+    os.utime(path, (time, time))
+
+
+def link(m, **keys):
+    data = {**m.read(), **keys}
+    with open(m.simcfg, "w") as f:
+        json.dump(data, f)
+    time = os.stat(m.portmap).st_mtime
+    os.utime(m.simcfg, (time, time))
+
+
+for key, name in (("written_with", "line_em.py"), ("model_script", "fine.py")):
+    m = Model("script_" + key)
+    m.export("not asked")
+    link(m, **{key: name})
+    turned = [dict(p) for p in m.read()["ports"]]
+    script(m, turned, 5, name)
+    m.export("not asked")
+    turned[1].update(direction="-Z", port_Z0=75.0)
+    script(m, turned, -5, name)
+    m.export("not asked")
+    check(m.ports()[2][5] == 50, "a script from before the last export: its ports are no changes")
+    shutil.copy(m.simcfg, os.path.join(m.folder, "other.simcfg"))
+    script(m, turned, 5, name)
+    m.export(KEEP)
+    check(m.asked and m.asked[0][0] == ["port 2: direction -Z, the layout has direction Z; Z0 75 Ohm, the layout has Z0 50 Ohm"],
+          f"{key}: the change in the script is found {m.asked}")
+    check(m.ports()[2] == (202, "-Z", *VIA, 75.0, 1.0) and m.in_gds()[202].direction == "Z",
+          "Keep: now the .simcfg has it, from which setupEM updates the script")
+    check(m.read(os.path.join(m.folder, "other.simcfg"))["ports"][1]["direction"] == "Z",
+          "a settings file with the ports of the layout doesn't get it")
+    script(m, turned, -5, name)
+    m.export("not asked")
+    check(m.ports()[2][1] == "-Z", "without a question the next time")
+    script(m, turned, 5, name)
+    m.export("not asked")
+    turned[2].update(port_Z0=30.0)
+    script(m, turned, 5, name)
+    m.export(DROP)
+    check(len(m.asked[0][0]) == 2 and m.ports()[2][1] == "Z" and m.ports()[3][5] == 50, "Use Layout's Ports")
+    script(m, turned, -5, name)
+    m.export("not asked")
+    check(m.ports()[2][1] == "Z", "the old script doesn't bring them back")
+
+m = Model("script_others")
+m.export("not asked")
+turned = [dict(p, direction="-Z") for p in m.read()["ports"]]
+script(m, turned, 5)
+m.export("not asked")
+check(m.ports()[1][1] == "Z", "a script that is not linked to the settings file")
+link(m, written_with="line_em.py")
+script(m, turned, 5, more="for n in (5, 6):\n    simulation_setup.simulation_port(portnumber=n, voltage=1, port_Z0=50, "
+       "source_layernum=200 + n, target_layername='Metal1', direction='X')")
+m.export("not asked")
+script(m, [], 5, more="ports = simulation_setup.ports_from_gds('line_em.gds', settings)")
+m.export("not asked")
+check(sorted(m.ports()) == [1, 2, 3, 4], "ports that can't be read from the script: the settings file counts")
+script(m, turned, 5)
+m.change(set_value(1, port_Z0=33.0))
+time = os.stat(m.portmap).st_mtime + 10
+os.utime(m.simcfg, (time, time))
+m.export(KEEP)
+check(m.asked[0][0] == ["port 1: Z0 33 Ohm, the layout has Z0 50 Ohm"], f"the file that was saved last counts {m.asked}")
 
 print("--- 4. port maps of 0.9.1")
 for voltage in (1.0, 0.0):

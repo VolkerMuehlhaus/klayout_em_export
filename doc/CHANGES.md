@@ -29,7 +29,7 @@ removed or given another impedance in setupEM was back without a word. Now the e
   via port: these stay changes of the model.
 - **Use Layout's Ports**: as before, the changes are lost.
 
-It works from the first export with this version on, also for models that you exported with an older one. The export of
+Save your changes in setupEM before you export. It works from the first export with this version on, also for models that you exported with an older one. The export of
 a split region always takes the ports of the layout, but it now tells you first which changes get lost.
 
 **A new export also updates your other models of the same layout.**  

@@ -36,9 +36,9 @@ def port_signature(entry):
     return tuple(_norm(k, entry.get(k)) for k in KEYS)
 
 
-def script_info(path, gds_path):
-    """{port number: signature} of a script that reads gds_path, None if the script is not for that GDS (or cannot
-    be parsed)."""
+def _port_calls(path, gds_path):
+    """[keyword arguments] of the simulation_port calls in a script that reads gds_path ("?" for a value that is not a
+    literal), None if the script is not for that GDS (or cannot be parsed)."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -55,7 +55,7 @@ def script_info(path, gds_path):
                     and _same_file(os.path.join(folder, n.value), gds_path) for n in ast.walk(tree))
     if not reads_gds:
         return None
-    ports = {}
+    calls = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -68,9 +68,29 @@ def script_info(path, gds_path):
                 args[keyword.arg] = ast.literal_eval(keyword.value)
             except ValueError:
                 args[keyword.arg] = "?"               # not a literal: compared as unknown
-        if isinstance(args.get("portnumber"), int):
-            ports[args["portnumber"]] = port_signature(args)
-    return ports
+        calls.append(args)
+    return calls
+
+
+def script_info(path, gds_path):
+    """{port number: signature} of a script that reads gds_path, None if the script is not for that GDS (or cannot
+    be parsed)."""
+    calls = _port_calls(path, gds_path)
+    return None if calls is None else {args["portnumber"]: port_signature(args) for args in calls
+                                       if isinstance(args.get("portnumber"), int)}
+
+
+def script_ports(path, gds_path):
+    """The ports of a script that reads gds_path, as in a .simcfg, with Z0 and voltage. None if they are not all written
+    out, as setupEM writes them (e.g. ports made in a loop), or there are none."""
+    ports = []
+    for args in _port_calls(path, gds_path) or []:
+        numbers = [args.get(key) for key in ("portnumber", "source_layernum", "port_Z0", "voltage")]
+        if "?" in args.values() or None in args or not isinstance(args.get("direction"), str) or \
+                not all(isinstance(value, (int, float)) for value in numbers):
+            return None
+        ports.append({key: args.get(key) for key in ("portnumber", "port_Z0", "voltage") + KEYS})
+    return ports or None
 
 
 def differences(script_ports, export_ports):

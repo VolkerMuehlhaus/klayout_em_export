@@ -225,6 +225,9 @@ In detail:
      they are defined.
    - Ports changed in setupEM after the last export (direction, layers, Z0, excitation, removed, or set for a port without
      settings in the layout): the export lists them and asks, before it writes anything.
+     - Where it looks: in the `.simcfg`, and in the model script that setupEM has linked to it (after Create Model, Save
+       writes only the script). The script counts if it was saved after the last export and after the `.simcfg`, and if its
+       ports are written out, as setupEM writes them. Changes that are not saved in setupEM can't be seen.
      - **Keep for This Model**: the `.simcfg` keeps them, also at the next exports, without a question. What you didn't
        change in setupEM still follows the layout. If the layout changes the same value, it asks again.
      - **Take into Layout**: the port shapes in the layout get them (one undo step). A removed port and the direction of a
