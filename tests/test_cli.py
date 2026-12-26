@@ -134,6 +134,21 @@ check(r["ok"] and r["technology"] == "ihp_sg13" and r["ground"]["marks"] == 1,
 check(sorted(d["pcell"] for d in r["devices"]) == ["npn13G2", "npn13G2", "rhigh", "rhigh", "rsil"],
       f"devices with the PDK library: {sorted(d['pcell'] for d in r['devices'])}")
 check(r["metals_not_in_stackup"] == [], f"every drawn metal is in the SG13G2 stackup: {r['metals_not_in_stackup']}")
+check(not any("REF patches" in p for p in r["export_checks"]["problems"]), "the transistors' REF patches are separate")
+# patches that overlap, as an early version made them: the export would give both transistors one reference
+ly = pya.Layout()
+ly.read(cascode)
+patches = ly.cell(cell).shapes(ly.layer(300, 0))
+for shape in list(patches.each()):
+    shape.box = shape.box.enlarged(0, 3000)
+ly.write(out("overlap.gds"))
+one = [-20, -5, 15, 0.5]        # a region with only the lower transistor's patch in it
+for command, more, key in (("status", {}, "export_checks"), ("export", {"out": out("overlap_em.gds")}, "checks")):
+    for region, count in ((None, 1), (one, 0)):
+        r = run(command=command, gds=out("overlap.gds"), cell=cell, stackup=STACKUP, pdk=PDK,
+                **more, **({"box": region} if region else {}))
+        found = [p for p in r.get(key, {}).get("problems", []) if "REF patches of npn13G2 and npn13G2 touch" in p]
+        check(r["ok"] and len(found) == count, f"{command}, overlapping REF patches, region {region}: {found}")
 # a stackup for another layer set (SG13CMOS5L: no Metal5, no TopMetal2), as when a new layout gets the last stackup used
 cmos5l = os.path.join(os.path.dirname(STACKUP), "SG13CMOS5L_300um.xml")
 r = run(command="status", gds=cascode, cell=cell, stackup=cmos5l, pdk=PDK)

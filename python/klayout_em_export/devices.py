@@ -238,8 +238,9 @@ def ref_patch(device, margin):
     return pins.enlarged(margin, margin)
 
 
-def touching_patches(layout, cell, stackup):
-    """[(device id, device id)] of REF patches made by replace that touch or overlap: one shared reference."""
+def touching_patches(layout, cell, stackup, clip=None):
+    """[(device id, device id)] of REF patches made by replace that touch or overlap: one shared reference. clip: only
+    the patches that reach into this Box, the region."""
     ref = next((l for l in stackup.layers if l.name == REF_NAME), None)
     li = None if ref is None else layer_index(layout, ref.key)
     if li is None:
@@ -247,7 +248,7 @@ def touching_patches(layout, cell, stackup):
     patches = []
     for shape in cell.shapes(li).each():
         value = shape.property(DEVICE_KEY)
-        if isinstance(value, str) and value.startswith("device:"):
+        if isinstance(value, str) and value.startswith("device:") and (clip is None or shape.bbox().overlaps(clip)):
             patches.append((value.split(":", 1)[1], shape.bbox()))
     return [(a, b) for i, (a, box_a) in enumerate(patches) for b, box_b in patches[i + 1:] if box_a.touches(box_b)]
 
