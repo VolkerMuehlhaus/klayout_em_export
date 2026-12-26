@@ -9,12 +9,14 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from testpaths import STACKUP, out_dir
 import pya
+from klayout_em_export import cli
 from klayout_em_export.boundary import create_ports, find_crossings
 from klayout_em_export.connectivity import check_ground
 from klayout_em_export.pieces import (apply_set, cut_problems, export_pieces, import_warnings, piece_ports, read_set,
                                       split_state, stale_piece_folders)
-from klayout_em_export.pipeline import NoUndo, export_em
-from klayout_em_export.ports import PROP_KEY, PortSettings, collect_ports
+from klayout_em_export.devices import REF_NAME
+from klayout_em_export.pipeline import META_GROUND, NoUndo, export_em
+from klayout_em_export.ports import DEVICE_KEY, PROP_KEY, PortSettings, collect_ports
 from klayout_em_export.regions import (PIECE_KEY, cuts_of, needs_numbers, number_pieces, read_pieces,
                                        split_piece)
 from klayout_em_export.stackup import Stackup
@@ -137,6 +139,24 @@ link = section["links"][0]["ports"]
 p1_numbers = section["pieces"][0]["ports"]
 check(str(link[0][1]) in p1_numbers and p1_numbers[str(link[0][1])] == cut_ports["p1"].number,
       f"the link names p1's exported number of its cut port: {link} {p1_numbers}")
+
+# ---------- the headless export names touching REF patches ----------
+for text, x, step, count in (("two touching patches in p1", 100, 10, 1), ("two touching patches across the cut", 230, 10, 1),
+                             ("two separate patches in p1", 100, 20, 0), ("two touching patches outside", 600, 10, 0)):
+    marked = ly.dup()
+    marked.add_meta_info(pya.LayoutMetaInfo(META_GROUND, json.dumps([[layer, p.x, p.y] for layer, p in seeds]), "", True))
+    for left in (x, x + step):
+        marked.cell("line").shapes(marked.layer(st.layer(REF_NAME).layer, 0)).insert(
+            pya.Box(um(left), um(-3), um(left + 12), um(3)),
+            marked.properties_id([[DEVICE_KEY, f"device:npn13G2@{um(left)},0"]]))
+    path = os.path.join(OUT, "patches.gds")
+    marked.write(path)
+    try:
+        found = cli.run(dict(command="export", gds=path, stackup=STACKUP, out=os.path.join(OUT, "patches_em.gds")))
+        found = [w for w in found["warnings"] if "REF patches of npn13G2 and npn13G2 touch" in w]
+    except cli.RequestError as e:
+        found = [str(e)] * 9
+    check(len(found) == count, f"split region, {text}: {found}")
 
 # ---------- fingerprints ----------
 fp = {p["name"]: p["fingerprint"] for p in section["pieces"]}

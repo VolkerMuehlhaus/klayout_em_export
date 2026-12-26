@@ -59,7 +59,8 @@ After an update, press Create Model again: the model script still has the old po
   next to the new 300 µm ones.
 - The example layout `examples/cascode/cascode.gds` has a reference patch of its own under each transistor, as Replace
   All makes them now. Before, the two patches overlapped, so an export of the example as it was gave another result than
-  the one that comes with it. The export dialog now names such patches, as the panel does; the headless export too.
+  the one that comes with it. The export dialog now names such patches, as the panel does; the headless export too,
+  also for a split region.
 - setupEM 0.27.0 comes with the 300 µm stackups only. If your layout uses a stackup from setupEM's `data` folder and the
   panel doesn't find it any more, choose it again: the earlier files are in the subfolder `data/previous`.
 

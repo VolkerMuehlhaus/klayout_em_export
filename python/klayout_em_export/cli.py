@@ -38,7 +38,8 @@ from klayout_em_export.export import marker_box                          # noqa:
 from klayout_em_export.locate import (drawn_metals, edge_at, gap_at, metals_at, next_port_layer,  # noqa: E402
                                       via_layers)
 from klayout_em_export.pipeline import (EM_REGION, META_GROUND, META_STACKUP, NoUndo, export_checks,  # noqa: E402
-                                        export_em, layout_devices, metals_not_in_stackup, region_ports)
+                                        export_em, layout_devices, metals_not_in_stackup, patch_warnings,
+                                        region_ports)
 _layout_devices = layout_devices
 from klayout_em_export.port_changes import DROP, KEEP      # noqa: E402
 from klayout_em_export.ports import PROP_KEY, PortSettings, port_problems, is_complete            # noqa: E402
@@ -502,7 +503,9 @@ def cmd_export(request, layout, cell):
         if result["problems"]:
             raise RequestError("the split region was not exported: " + "; ".join(result["problems"]))
         return {"whole": {k: v for k, v in result["whole"].items() if k not in ("port_list", "port_changes")},
-                "set": result["set"], "warnings": result["warnings"], "folder": result["folder"],
+                "set": result["set"], "folder": result["folder"],
+                # the window has the second part in the export dialog, before the export
+                "warnings": result["warnings"] + patch_warnings(layout, cell, stackup, _region_box(request, layout, cell)),
                 "port_changes": result["port_changes"]}
     box = None if request.get("whole") else _region_box(request, layout, cell)
     ports = region_ports(layout, cell, stackup, box)
