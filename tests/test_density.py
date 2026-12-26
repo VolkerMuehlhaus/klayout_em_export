@@ -5,7 +5,7 @@
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from testpaths import STACKUP, layout_file
+from testpaths import STACKUP, large_layouts
 
 import pya
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))   # not via salt here
@@ -112,11 +112,8 @@ check(done["Metal3"].after < done["Metal3"].before, f"Metal3 polygons {done['Met
                                                     f"{done['Metal3'].after}")
 
 # ---- the FMD layouts: exact, fewer polygons, vias and devices unchanged
-for name in ("FMD_QNC_60_ghz_mpa_filled.gds", "FMD_QNC_Stacked_180GHz_PA.gds"):
-    path = layout_file(name)
-    if not os.path.exists(path):
-        print("skipped: no", path)
-        continue
+layouts, skipped = large_layouts()
+for name, path in layouts:
     fmd = pya.Layout()
     fmd.technology_name = "sg13g2"
     fmd.read(path)
@@ -137,4 +134,4 @@ for name in ("FMD_QNC_60_ghz_mpa_filled.gds", "FMD_QNC_Stacked_180GHz_PA.gds"):
           and sorted((d.id, sorted(d.terminals)) for d in find_devices(fmd, cell, st)[0]) == devices,
           f"{name}: vias and devices ({len(devices)}) unchanged")
 
-print("all passed" if not failed else f"FAILED: {'; '.join(failed)}")
+print("all passed" + skipped if not failed else f"FAILED: {'; '.join(failed)}")

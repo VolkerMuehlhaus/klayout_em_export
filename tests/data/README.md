@@ -18,4 +18,4 @@ The large-layout parts of `test_density.py` and `test_dummyfill.py` read two lay
 (14 MB and 10 MB), and skip without them: [`FMD_QNC_60_ghz_mpa_filled.gds`](https://github.com/IHP-GmbH/TO_July2025/tree/main/60_GHZ_MPA/design_data/gds) and
 [`FMD_QNC_Stacked_180GHz_PA.gds`](https://github.com/IHP-GmbH/TO_July2025/tree/main/FMD_QNC_Stacked_180GHz_PA/design_data/gds), both from IHP's public July 2025
 tapeout. To run them, put them in `<folder>/Palace_testcases/klayout_export/` and set `KLAYOUT_EM_EXPORT_TESTDATA` to
-that folder.
+that folder. They must be the unchanged originals: the tests compare the checksum and skip a layout that was changed.
