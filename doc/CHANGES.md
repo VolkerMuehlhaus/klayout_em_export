@@ -48,6 +48,9 @@ After an update, press Create Model again: the model script still has the old po
 
 ### Changed
 
+- Layouts of [Door](https://github.com/IHP-GmbH/Door): for `cascode.layout.room`, the export dialog now proposes
+  `cascode_em.gds` and `cascode_thermal.gds`, as for `cascode.gds`. Until now it was `cascode.layout_em.gds`. That longer
+  name is still proposed if the short one is the export of another layout. The output of your last export stays.
 - No message box about old model scripts any more after an export. setupEM and setupSim take the new ports when they open
   the export, so press Create Model there. Only a script that you wrote yourself is named, in the status line.
 - gds2palace 0.17.0 ships its stackups for IHP's default chip height of 300 µm, and two of them have new names:
@@ -64,6 +67,11 @@ The export chooses the direction of each via port, `Z` or `-Z`. Only the `.simcf
 kept the drawn one. The two were different for a port drawn as `Z` whose ground is above the signal metal. Now both
 files have the same direction. setupEM reads the `.simcfg`, so its models were right. If you use a program that reads
 the ports from the GDS file, export again. The ports in your own layout stay as you drew them.
+
+**Programs opened from the KLayout of Door.**  
+Door starts a KLayout that has its own libraries. setupEM, setupSim and the Python of Create Circuit could load these
+libraries in place of their own when you opened them from there. Now they don't get the folders of KLayout any more. Your
+own library folders, for example for openEMS or Palace, stay.
 
 ## 0.9.1 (14 December 2026)
 
