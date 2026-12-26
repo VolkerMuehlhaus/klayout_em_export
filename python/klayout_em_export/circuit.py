@@ -173,12 +173,10 @@ def run_wrapper(python, portmap, snp, output, simulator, em, pdk):
     command = [python, WRAPPER, portmap, snp, "-o", output, "--simulator", simulator, "--em", em]
     if pdk:
         command += ["--pdk", pdk]
-    env = os.environ.copy()
-    env.pop("PYTHONHOME", None)      # KLayout's own Python must not leak into the other environment
-    env.pop("PYTHONPATH", None)
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=900, creationflags=flags)
+        result = subprocess.run(command, capture_output=True, text=True, env=gui.program_env(), timeout=900,
+                                creationflags=flags)
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, f"Failed to run {python}:\n{e}"
     report = (result.stdout + result.stderr).strip()

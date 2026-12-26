@@ -209,7 +209,9 @@ In detail:
      bounding box" exports all stackup layers inside that box, cut at the box. Selected instances count with all
      their shapes.
    - Without a selection: everything inside the box on layer 800/0, else the whole cell.
-   - Stackup (Change...), output GDS (Browse...; default `<layout>_em.gds`, then the last output of this layout).
+   - Stackup (Change...), output GDS (Browse...; default `<layout>_em.gds`, then the last output of this layout). For
+     `<cell>.layout.room` of [Door](https://github.com/IHP-GmbH/Door), the default is `<cell>_em.gds`, or
+     `<cell>.layout_em.gds` if the short name is the export of another layout.
    - Datatypes: the GDS datatypes exported, those of setupEM's `.simcfg` for this export and of your own
      setupEM / setupThermal files for the layout together, else 0 (e.g. 0, 4, 35 for copper pillars on 41/35).
    - The ports with their problems. Ports without complete settings are exported as shapes but left out of the

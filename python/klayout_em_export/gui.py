@@ -144,6 +144,41 @@ def writable_output(path):
     return bool(path) and os.path.isabs(path) and os.path.isdir(os.path.dirname(path))
 
 
+# Door (IHP's design environment) saves the layout of a cell as <cell>/<cell>.layout.room
+DOOR_LAYOUT = ".layout.room"
+
+
+def default_output(layout_file, suffix):
+    """The output proposed for the first export of layout_file: its name without the extension + suffix ("_em.gds" or
+    "_thermal.gds"). <cell>.layout.room gives <cell>_em.gds as <cell>.gds does, but <cell>.layout_em.gds if there is an
+    export with the short name already that was not made from this layout."""
+    base = os.path.splitext(layout_file)[0]
+    short = layout_file[:-len(DOOR_LAYOUT)]
+    if layout_file.lower().endswith(DOOR_LAYOUT) and os.path.basename(short) and _free_for(short + suffix, layout_file):
+        base = short
+    return native_path(base + suffix)
+
+
+def _free_for(gds, layout_file):
+    """True if there is no export gds yet, or if it was made from layout_file (the "source" in its port or thermal map).
+    One without that information counts as the export of another layout: it is not proposed to write over it."""
+    base = os.path.splitext(gds)[0]
+    if not any(os.path.exists(base + ext) for ext in (".gds", ".simcfg", ".tsimcfg")):
+        return True
+    for name in ("_portmap.json", "_thermalmap.json"):
+        try:
+            with open(base + name, encoding="utf-8") as f:
+                source = json.load(f)["source"]["layout"]
+            if _file_key(source) == _file_key(layout_file):
+                return True
+            # the folder was moved or copied from another computer, together with the export
+            if not os.path.exists(source) and source.replace("\\", "/").split("/")[-1] == os.path.basename(layout_file):
+                return True
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+    return False
+
+
 def _file_key(path):
     return os.path.normcase(os.path.abspath(path))
 
@@ -836,6 +871,47 @@ def _program(tool, settings):
     return exe
 
 
+# where a KLayout with its own libraries, such as the one of Door, sets its folder: lists of folders, and single folders
+_LIBRARY_PATHS = ("LD_LIBRARY_PATH", "QT_PLUGIN_PATH", "RUBYLIB")
+_LIBRARY_FOLDERS = ("TCL_LIBRARY", "TK_LIBRARY", "KLAYOUT_PYTHONHOME")
+
+
+def program_env(env=None, klayout=None, windows=os.name == "nt"):
+    """The environment for a program that KLayout starts, without KLayout's own Python and libraries: a program would
+    load them in place of its own. Only what is in the folder of this KLayout is taken out; other entries, for example
+    those of the user's openEMS or Palace, stay. (env, klayout, windows: for the tests)"""
+    env = dict(os.environ if env is None else env)
+    env.pop("PYTHONHOME", None)
+    env.pop("PYTHONPATH", None)
+    folder = _path_parts(klayout or pya.Application.instance().inst_path(), windows)
+    if len(folder) < 2:                 # unknown, or the root
+        return env
+
+    def own(path):
+        return bool(path) and _path_parts(path, windows)[:len(folder)] == folder
+    separator = ";" if windows else ":"
+    # PATH only on Windows, where programs find their DLLs with it. On Linux, KLayout can be in /usr/bin
+    for name in _LIBRARY_PATHS + (("PATH",) if windows else ()):
+        entries = env.get(name, "").split(separator)
+        if any(own(entry) for entry in entries):
+            # an empty entry is what is left of "<folder>:$LD_LIBRARY_PATH", and means the current folder
+            env[name] = separator.join(entry for entry in entries if entry and not own(entry))
+            if not env[name]:
+                del env[name]
+    for name in _LIBRARY_FOLDERS:
+        if own(env.get(name)):
+            del env[name]
+    return env
+
+
+def _path_parts(path, windows):
+    """The folder names of path, to compare whole names: /x/klayout doesn't contain /x/klayout-home"""
+    path = os.path.realpath(path) if path else ""
+    if windows:                         # KLayout's Python there takes and gives / too
+        path = path.replace("\\", "/").lower()
+    return path.rstrip("/").split("/")
+
+
 def open_simcfg(simcfg_path, tool=None):
     """Open simcfg_path in tool (default: open_with())."""
     settings = _load_settings()
@@ -843,11 +919,8 @@ def open_simcfg(simcfg_path, tool=None):
     exe = _program(tool, settings)
     if not exe:
         return
-    env = os.environ.copy()
-    env.pop("PYTHONHOME", None)      # KLayout's own Python must not leak into the Pythons these programs run
-    env.pop("PYTHONPATH", None)
     try:
-        process = subprocess.Popen(launch_command(tool, exe, simcfg_path), env=env)
+        process = subprocess.Popen(launch_command(tool, exe, simcfg_path), env=program_env())
     except OSError as e:
         pya.MessageBox.critical("EM Export", f"Failed to start {tool}:\n{e}", pya.MessageBox.Ok)
         return
@@ -1096,8 +1169,7 @@ class ExportDialog(pya.QDialog):
         remembered = native_path(layout_value(self.em_layout, META_OUTPUT) or "")
         if writable_output(remembered):     # not a path remembered on another machine
             return remembered
-        base = os.path.splitext(cv.filename())[0] if cv.filename() else os.path.join(os.path.expanduser("~"), self.cell.name)
-        return native_path(base + "_em.gds")
+        return default_output(cv.filename() or os.path.join(os.path.expanduser("~"), self.cell.name + ".gds"), "_em.gds")
 
     def _browse(self):
         path = pya.FileDialog.ask_save_file_name("Export EM layout", self.output.text, "GDSII (*.gds)")
@@ -1404,8 +1476,8 @@ class ThermalExportDialog(pya.QDialog):
         remembered = native_path(layout_value(self.em_layout, META_THERMAL_OUTPUT) or "")
         if writable_output(remembered):
             return remembered
-        base = os.path.splitext(cv.filename())[0] if cv.filename() else os.path.join(os.path.expanduser("~"), self.cell.name)
-        return native_path(base + "_thermal.gds")
+        return default_output(cv.filename() or os.path.join(os.path.expanduser("~"), self.cell.name + ".gds"),
+                              "_thermal.gds")
 
     def _browse(self):
         path = pya.FileDialog.ask_save_file_name("Export thermal layout", self.output.text, "GDSII (*.gds)")
