@@ -76,6 +76,9 @@ check(info.startswith("Open in setupEM takes the new ports into it") and "not li
       f"one linked script (written_with): {info}")
 text, info, details = stale_message(one, linked_scripts({}, simcfg))
 check(info.startswith("It is not linked") and "EMStudio" not in details, f"no link: {info}")
+text, info, details = stale_message(stale, linked, program="setupSim")
+check("setupEM" not in info + details and "Continue with the script" not in details and "in setupSim, File >" in info and
+      "chip_em.py: Open in setupSim, and press Create Model" in info, f"opened in setupSim: {info}")
 check(linked_scripts({"written_with": "sub/x.py", "model_script": "notes.txt"}, simcfg) == set(),
       "written_with must be a file name in the same folder, model_script a .py")
 

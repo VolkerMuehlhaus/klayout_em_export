@@ -186,8 +186,7 @@ class EMPanel(pya.QWidget):
         self.mode_bar = pya.QTabBar()
         for mode in MODES:
             self.mode_bar.addTab(mode)
-        self.mode_bar.setToolTip("EM: ports and devices, for setupEM; Thermal: the devices as heat sources, for "
-                                 "setupThermal")
+        self.mode_bar.setToolTip("EM: ports and devices; Thermal: the devices as heat sources")
         self.mode_bar.setCurrentIndex(1 if gui._load_settings().get("panel_mode") == "thermal" else 0)
         self.mode_bar.currentChanged += self._mode_changed
         column.addWidget(self.mode_bar)
@@ -202,7 +201,7 @@ class EMPanel(pya.QWidget):
         split_button = _button("Split Region", lambda: self._run(gui.split_tool),
                                "Split Region tool: click in the EM region box to cut it there into two pieces "
                                "(Shift+click: a horizontal cut). Each piece is exported and simulated as its own "
-                               "model; setupEM joins the results at the cuts")
+                               "model; the results are joined at the cuts")
         split_button.setIcon(pya.QIcon(gui.SPLIT_ICON))
         draw_button = _button("Draw Region", lambda: self._run(gui.region_tool),
                               "Draw Region tool: drag a rectangle in the layout, it becomes the EM region box "
@@ -315,9 +314,9 @@ class EMPanel(pya.QWidget):
         self.open_button = _button(f"Open in {gui.open_with()}", lambda: gui.open_last_export())
         self.em_buttons = _row_widget(_button("Export for EM...", lambda: self._run(gui.export_region)),
                                       self.open_button)
-        self.open_thermal_button = _button(f"Open in {gui.THERMAL_TOOL}", lambda: gui.open_last_thermal_export())
+        self.open_thermal_button = _button(f"Open in {gui.open_with(thermal=True)}", lambda: gui.open_last_thermal_export())
         self.thermal_buttons = _row_widget(_button("Export for Thermal...", lambda: self._run(gui.export_thermal_region),
-                                                   "the devices as heat sources, for setupThermal"),
+                                                   "the devices as heat sources"),
                                            self.open_thermal_button)
         column.addWidget(self.em_buttons)
         column.addWidget(self.thermal_buttons)
@@ -472,8 +471,11 @@ class EMPanel(pya.QWidget):
             self._update_region()           # with the heat sources of the region, the names and the boundaries
             last = gui.last_tsimcfg(layout)
             self.open_thermal_button.setEnabled(last is not None)
-            self.open_thermal_button.setToolTip(f"open {last} in {gui.THERMAL_TOOL}, without exporting again" if last
-                                                else "this layout has no thermal export yet")
+            tool = gui.open_with(thermal=True)
+            self.open_thermal_button.setText(f"Open in {tool}")
+            self.open_thermal_button.setToolTip(
+                f"open {last} in {tool}, without exporting again (the other program: EM menu > Thermal)" if last
+                else "this layout has no thermal export yet")
             self._seen = self._fingerprint(layout, cell)
             return
 
@@ -886,7 +888,7 @@ class EMPanel(pya.QWidget):
                       f"{gui.EM_REGION[1]})." + ("" if thermal else " Ports proposed at the cut need this box."))
         if split:
             detail = ("The region is split: each box is a piece (p1, p2, ...), exported and simulated as its own model; "
-                      "setupEM joins the results at the cuts (where two boxes share an edge). Lines crossing a cut get "
+                      "the results are joined at the cuts (where two boxes share an edge). Lines crossing a cut get "
                       "one port wall port per piece. Split Region cuts a box at a click; moving a box keeps its number." +
                       ("\nProblems: " + "; ".join(self.piece_problems) if self.piece_problems else ""))
         if hidden:
@@ -941,8 +943,8 @@ class EMPanel(pya.QWidget):
                 cell_item = self.table.item(row, 3)
                 text = ", ".join(texts.get(item.layer, [])) or "– (outside)"
                 cell_item.setText(text)
-                cell_item.setToolTip("number in its piece's model, and in the joined result (setupEM joins the "
-                                     "pieces at the cuts)")
+                cell_item.setToolTip("number in its piece's model, and in the joined result of all "
+                                     "pieces")
         self.table.resizeColumnsToContents()        # the numbers are longer than the column was sized for
 
     # ---------- pieces ----------
@@ -1061,8 +1063,8 @@ class EMPanel(pya.QWidget):
             if library_note:
                 parts.append(library_note[0])
             self.sources_step.set(WARN if fallback or cut or library_note else OK, ", ".join(parts) + own,
-                                  "one per device, on its own marker layer; power 0 W until set in setupThermal "
-                                  "(Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else "")
+                                  "one per device, on its own marker layer; power 0 W until set "
+                                  f"in {gui.open_with(thermal=True)} (Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else "")
                                   + "".join("\n" + line for line in describe_footprints(footprint_summary(sources))))
 
     def _fill_sources(self, layout, technology, sources, layers, names):
@@ -1103,8 +1105,8 @@ class EMPanel(pya.QWidget):
         """The Names step; returns {device id: schematic instance name} for the table."""
         lvsdb = gui.lvsdb_path(layout)
         about = ("The schematic instance name of each heat source, from KLayout's LVS of this layout against your "
-                 "schematic (LVS of this cell, or of a cell that contains it once). setupThermal's Load powers... "
-                 "assigns the powers of your circuit simulation by these names.")
+                 "schematic (LVS of this cell, or of a cell that contains it once). Load powers... in "
+                 f"{gui.open_with(thermal=True)} assigns the powers of your circuit simulation by these names.")
         if not lvsdb:
             previous = {r.get("device"): r.get("instance") for r in self._last_map(layout).get("sources", [])
                         if r.get("instance")}
@@ -1136,11 +1138,12 @@ class EMPanel(pya.QWidget):
         return {device: name for device, (name, _) in instances.items()}
 
     def _show_boundary(self, layout, outline_layer):
-        """The Boundary step: the constant temperatures in the last thermal export's setupThermal file."""
+        """The Boundary step: the constant temperatures in the last thermal export's .tsimcfg."""
+        tool = gui.open_with(thermal=True)
         tsimcfg = gui.last_tsimcfg(layout)
-        about = ("Constant temperatures are chosen in setupThermal. The export writes the region outline on a marker "
+        about = (f"Constant temperatures are chosen in {tool}. The export writes the region outline on a marker "
                  "layer of its own; without a boundary yet, it adds a placeholder there whose target layer (the height "
-                 "of the fixed temperature, e.g. the substrate backside) you choose in setupThermal. The side faces "
+                 f"of the fixed temperature, e.g. the substrate backside) you choose in {tool}. The side faces "
                  "of the model are adiabatic.")
         rows = []
         if tsimcfg is not None:
@@ -1152,7 +1155,7 @@ class EMPanel(pya.QWidget):
                 tsimcfg = None
         if tsimcfg is None:
             where = f" (layer {outline_layer})" if outline_layer else ""
-            self.boundary_step.set(OK, f"chosen in setupThermal; the export adds the region outline{where} as a "
+            self.boundary_step.set(OK, f"chosen in {tool}; the export adds the region outline{where} as a "
                                    "placeholder")
             self.boundary_detail.setText(about)
             return
@@ -1166,10 +1169,10 @@ class EMPanel(pya.QWidget):
                          f"{format(temp, 'g') if isinstance(temp, (int, float)) else '?'} K")
         open_target = any(not t.get("target_layername") for t in rows)
         if not rows:
-            self.boundary_step.set(WARN, "none in the last export: add one in setupThermal", tsimcfg)
+            self.boundary_step.set(WARN, f"none in the last export: add one in {tool}", tsimcfg)
         else:
             self.boundary_step.set(WARN if open_target else OK, "; ".join(parts) +
-                                   (": choose the target layer in setupThermal" if open_target else ""), tsimcfg)
+                                   (f": choose the target layer in {tool}" if open_target else ""), tsimcfg)
         self.boundary_detail.setText(f"From {tsimcfg}\n{about}")
 
     def _sources_selected(self):

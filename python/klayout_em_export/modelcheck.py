@@ -152,12 +152,13 @@ def is_linked(script_path, linked):
     return os.path.normcase(os.path.normpath(os.path.abspath(script_path))) in linked
 
 
-def stale_message(stale, linked, emstudio=False, variants=None):
+def stale_message(stale, linked, emstudio=False, variants=None, program="setupEM"):
     """(text, informative text, details) of the warning about stale scripts ([(path, [differences])] from
     stale_scripts), kept short; linked: linked_scripts of the export's .simcfg. What to do depends on the link:
     setupEM updates a linked script when it opens the .simcfg, but opens the .simcfg as a new model when no script is
     linked, so another script needs Edit *.py model in place. variants: {linked script: file name} of the other settings
-    files that the export updated (variant_scripts): such a script is made again from its own settings file."""
+    files that the export updated (variant_scripts): such a script is made again from its own settings file. program: the
+    one that opens the export; in setupSim, the .simcfg is the model, and Create Model writes the script again."""
     names = [os.path.basename(path) for path, _ in stale]
     if len(stale) == 1:
         text = f"The model script {names[0]} has other ports than this export ({len(stale[0][1])} differ)."
@@ -170,19 +171,22 @@ def stale_message(stale, linked, emstudio=False, variants=None):
     mixed = bool(yes) + bool(no) + bool(own) > 1
     lines = []
     if yes:
-        lines.append((f"{', '.join(yes)}: " if mixed else "") + "Open in setupEM takes the new ports into "
-                     f"{'it' if len(yes) == 1 else 'them'}; press Create Model before you simulate.")
+        lines.append((f"{', '.join(yes)}: " if mixed else "") + (
+            f"Open in {program}, and press Create Model before you simulate: it writes the script again." if program == "setupSim"
+            else f"Open in {program} takes the new ports into {'it' if len(yes) == 1 else 'them'}; press Create Model before "
+                 "you simulate."))
     for script, config in own.items():
         lines.append(f"{script}: open {config}, which has the new ports, and press Create Model before you simulate.")
     if no:
         who = f"{', '.join(no)}: not" if mixed else ("It is not" if len(no) == 1 else "They are not")
-        lines.append(f"{who} linked to this export, so setupEM opens the "
-                     ".simcfg as a new model. To keep " + ("it" if len(no) == 1 else "one") + ": in setupEM, File > "
+        lines.append(f"{who} linked to this export, so {program} opens the "
+                     ".simcfg as a new model. To keep " + ("it" if len(no) == 1 else "one") + f": in {program}, File > "
                      "Edit *.py model in place, then Update from it (bar below the menu), then Create Model.")
     details = [os.path.basename(path) + ":\n  " + "\n  ".join(diff) for path, diff in stale]
-    details.append("Run as they are, these scripts simulate the new layout with their old ports.\n\n"
-                   "If setupEM asks \"Continue with the script\" or \"Start from the config\": both take the new "
-                   "ports; the choice is only about the other settings (frequencies, mesh, ...)." +
+    details.append("Run as they are, these scripts simulate the new layout with their old ports." +
+                   ("" if program == "setupSim" else
+                    "\n\nIf setupEM asks \"Continue with the script\" or \"Start from the config\": both take the new "
+                    "ports; the choice is only about the other settings (frequencies, mesh, ...).") +
                    ("\n\nEMStudio: File > Import setupEM Config with the .simcfg; <name>.py next to it takes the new "
                     "ports." if emstudio else ""))
     return text, "\n\n".join(lines), "\n\n".join(details)

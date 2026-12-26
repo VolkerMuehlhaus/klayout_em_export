@@ -109,7 +109,8 @@ summary; the arrow shows its details and buttons.
     ground metal reaching that side of the box on any metal, also the cut metal itself (a coplanar line); a via
     port needs ground on another metal at the cut.
   - Ports drawn with KLayout's own tools appear on **Refresh**.
-- **Export for EM...** and **Open in setupEM** (the last export of this layout, without exporting again).
+- **Export for EM...** and **Open in setupEM** (the last export of this layout, without exporting again; the button
+  names the program that you chose at the last export).
 
 The same steps are in the **EM** menu in the menu bar, in workflow order (the tools are in the toolbar too; a
 tool's how-to is its tooltip and, while it is active, the status bar):
@@ -121,8 +122,8 @@ tool's how-to is its tooltip and, while it is active, the status bar):
   Export...
 - **Ground** > Ground Tool, Mark Selected as Ground, Use Ports (Forget the Marks)
 - **Ports** > Port Tool, Port Settings..., Port Overview
-- **Export for EM...**; **Open Last Export in setupEM**; **Create Circuit from EM Result...**
-- **Thermal** > Export for Thermal..., Open Last Export in setupThermal
+- **Export for EM...**; **Open Last Export in setupEM** or **in setupSim**; **Create Circuit from EM Result...**
+- **Thermal** > Export for Thermal..., Open Last Export in setupThermal or in setupSim
 - **Check for Updates...** (also a button at the bottom of the panel): compares the installed version with the
   latest release (the GitHub release tag of VolkerMuehlhaus/klayout_em_export) and says how to update: Tools >
   Manage Packages, tab Update Packages, or for a development checkout (a `.git` folder in the package folder) git,
@@ -207,8 +208,10 @@ In detail:
      setupEM / setupThermal files for the layout together, else 0 (e.g. 0, 4, 35 for copper pillars on 41/35).
    - The ports with their problems. Ports without complete settings are exported as shapes but left out of the
      `.simcfg`, because setupEM cannot load them. Only the stackup's layers are exported; the others are dropped.
-   - "Open in setupEM". The `.simcfg` is written next to the GDS. If setupEM ends at once with an error code,
-     the plug-in says so after 2 s. For openEMS there is no program to open: write the gds2openEMS model script
+   - "Open in": setupEM or setupSim (the program of [gds2sim](https://github.com/VolkerMuehlhaus/gds2sim)). The next
+     EM export proposes the same program; thermal exports remember their own. The plug-in finds the program on the
+     `PATH`, otherwise it asks once where it is. The `.simcfg` is written next to the GDS. If the program ends at once with
+     an error code, the plug-in says so after 2 s. For openEMS there is no program to open: write the gds2openEMS model script
      yourself from the exported GDS and the `.simcfg`'s `ports`. Use an openEMS stackup (gds2openEMS, never a
      gds2palace one), and don't replace devices: device replacement (ports to `REF_FOR_TRANSISTOR`) is for Palace
      only. The plug-in does not check this.
@@ -223,7 +226,7 @@ In detail:
    - Exporting again updates an existing `.simcfg`: the GDS file, stackup, cell and ports are set, everything
      else (frequencies, mesh, ... saved with setupEM's Save Config) is kept. The ports come from the layout, where
      they are defined.
-   - Ports changed in setupEM after the last export (direction, layers, Z0, excitation, removed, or set for a port without
+   - Ports changed in setupEM or setupSim after the last export (direction, layers, Z0, excitation, removed, or set for a port without
      settings in the layout): the export lists them and asks, before it writes anything.
      - Where it looks: in the `.simcfg`, and in the model script that setupEM has linked to it (after Create Model, Save
        writes only the script). The script counts if it was saved after the last export and after the `.simcfg`, and if its
@@ -259,7 +262,7 @@ In detail:
      into it, `model_script`, and the export keeps it):
      - Linked: Open in setupEM continues with the script and takes the new ports into it; press Create Model
        before you simulate. If setupEM asks "Continue with the script" or "Start from the config", both take the
-       new ports; the choice is only about the other settings.
+       new ports; the choice is only about the other settings. setupSim doesn't ask: Create Model writes the script again.
      - Linked to another settings file that the export updated: open that file and press Create Model.
      - Not linked (another name, hand-written, or older): setupEM opens the `.simcfg` as a new model. To keep the
        script: File > Edit *.py model in place, then Update from it in the bar below the menu, then Create Model.
@@ -288,7 +291,7 @@ cool). Resistor temperatures are not validated yet.
 **EM > Thermal > Export for Thermal...** exports the same region as a model for setupThermal / gds2palace's
 Elmer thermal mode. In the EM panel, switch to the **Thermal** tab at the top: it shows the heat sources of the
 region with their layers and schematic names, the LVS database, and the boundaries of the last thermal export, with
-**Export for Thermal...** and **Open in setupThermal** below (the EM steps, which a thermal model does not need, are
+**Export for Thermal...** and **Open in setupThermal** (or setupSim, as last chosen) below (the EM steps, which a thermal model does not need, are
 hidden; device replacement is not needed for it). The export writes:
 
 - the layout with the devices as drawn (their metal, contacts and vias conduct heat); EM ports and REF patches

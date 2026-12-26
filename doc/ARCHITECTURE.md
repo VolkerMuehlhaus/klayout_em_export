@@ -184,12 +184,15 @@ settings file and opening setupEM / EMStudio, and `cli.py` the request handling.
 7. **Write `<name>.simcfg`** (`simcfg.write_simcfg`) with the complete ports only, and with the port changes that the
    designer keeps ([Ports changed in the model](#incomplete-ports-and-re-export); asked before step 6), and **`<name>_portmap.json`**
    (`ports.port_map`).
-8. Optionally open the `.simcfg` in setupEM (`setupEM -simcfg <file>`), as chosen in the export dialog.
+8. Optionally open the `.simcfg` in setupEM or setupSim (`<program> -simcfg <file>`), as chosen in the export dialog
+   (`gui.TOOLS`, `gui.THERMAL_TOOLS` for the thermal export). The choice is remembered as `open_with` and
+   `open_with_thermal`; the panel's buttons follow it, and the EM menu has one entry per program. For setupSim,
+   the settings file is the model and Create Model writes the script again, so the warning about old scripts differs
+   (`modelcheck.stale_message(program=)`).
    **EMStudio is hidden** (`gui.EMSTUDIO = False`, 2026-11-10): its `.simcfg` import (IHP-GmbH/EMStudio PR #53) is
    not merged. The launch code stays: with `EMSTUDIO = True`
-   the export dialog offers setupEM or EMStudio (`EMStudio <file>`, remembered as `open_with`), the panel button
-   follows that choice, and the EM menu gets Open Last Export > in setupEM, in EMStudio; a remembered EMStudio
-   gives setupEM while it is hidden. That import makes a Palace or OpenEMS model (it asks which), or, when
+   the EM export dialog and the EM menu offer it too (`EMStudio <file>`); a remembered EMStudio gives setupEM while it
+   is hidden. That import makes a Palace or OpenEMS model (it asks which), or, when
    `<name>.py` exists next to it, updates only that model's ports, layout file, stackup, cell and purpose. It knows
    no `PORTWALL` boundary (it makes PEC of it) and ignores the `pieces` section, so before EMStudio comes back the
    plug-in should warn about port walls and the docs say that split regions are for setupEM only. The `.simcfg`

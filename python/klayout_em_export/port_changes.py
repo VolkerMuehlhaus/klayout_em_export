@@ -268,12 +268,12 @@ def question(changes, lost, name):
     shown = "\n".join("- " + line for line in lines[:10]) + (f"\n- ... ({len(lines) - 10} more)" if len(lines) > 10 else "")
     gone = "This can't be kept:\n" + "\n".join("- " + line for line in lost[:10]) if lost else ""
     if not changes:
-        return "Changes of the ports in setupEM get lost with this export.", gone, [("Export", KEEP)]
+        return "Changes of the ports in the model get lost with this export.", gone, [("Export", KEEP)]
     help_text = (f"Keep for This Model: {name} keeps the changes, also at the next export. The layout stays as it is.\n\n"
                  "Take into Layout: the ports in the layout get them. What a layout can't have stays a change of this model: "
                  "a removed port, and the direction of a via port, which the export chooses.\n\n"
                  "Use Layout's Ports: the changes are lost.")
-    return ("Ports of this model were changed in setupEM after the last export.",
+    return ("Ports of this model were changed after the last export.",
             "\n\n".join(part for part in (shown, gone, help_text) if part),
             [("Keep for This Model", KEEP), ("Take into Layout", TAKE), ("Use Layout's Ports", DROP)])
 
@@ -281,7 +281,7 @@ def question(changes, lost, name):
 def split_question(changed):
     """question() for a split region. changed: from split_changes"""
     lines = [f"- {name}, {text}" for name, texts in changed.items() for text in texts]
-    return ("Ports of this split region were changed in setupEM after the last export.",
+    return ("Ports of this split region were changed after the last export.",
             "\n".join(lines[:12]) + (f"\n- ... ({len(lines) - 12} more)" if len(lines) > 12 else "") +
             "\n\nThe export of a split region always takes the ports of the layout. To keep these changes, make them in the "
             "layout first.", [("Use Layout's Ports", DROP)])

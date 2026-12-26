@@ -20,7 +20,12 @@
 
 ### New
 
-**An export asks before it overwrites ports that you changed in setupEM.**  
+**Open an export in setupSim.**  
+**Open in** in the export dialog now offers setupEM or setupSim, the program of
+[gds2sim](https://github.com/VolkerMuehlhaus/gds2sim), and for a thermal export setupThermal or setupSim. The next export
+proposes your last choice, separately for EM and thermal. If the plug-in doesn't find setupSim, it asks once where it is.
+
+**An export asks before it overwrites ports that you changed in setupEM or setupSim.**  
 Until now, a new export replaced the ports in the `.simcfg` with those of the layout, and a port that you had turned,
 removed or given another impedance in setupEM was back without a word. Now the export lists these changes and asks:
 
@@ -29,7 +34,7 @@ removed or given another impedance in setupEM was back without a word. Now the e
   via port: these stay changes of the model.
 - **Use Layout's Ports**: as before, the changes are lost.
 
-Save your changes in setupEM before you export. It works from the first export with this version on, also for models that you exported with an older one. The export of
+Save your changes there before you export. It works from the first export with this version on, also for models that you exported with an older one. The export of
 a split region always takes the ports of the layout, but it now tells you first which changes get lost.
 
 **A new export also updates your other models of the same layout.**  
