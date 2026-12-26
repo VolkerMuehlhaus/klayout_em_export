@@ -1,5 +1,5 @@
-# Export the user's cascode 1_St_Core_v1_forEM.gds for a Palace test run: the saved replacement (made before the REF
-# patches followed the pins) is undone and redone with the resistors included. Ports numbered without gaps: pads,
+# Export the user's cascode 1_St_Core_v1_forEM.gds for a Palace test run: the saved replacement (the
+# transistors only) is undone and redone with the resistors included. Ports numbered without gaps: pads,
 # transistors, resistors. Output folder: environment OUT. Needs the PDK (tests/pdk_env.py), run
 # like test_devices.py. Adds a port at the Cas_Bias pin.
 import os

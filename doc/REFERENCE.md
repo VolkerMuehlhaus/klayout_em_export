@@ -47,8 +47,8 @@ summary; the arrow shows its details and buttons.
     devices only (a selected resistor whatever include resistors says). An unreplaced device is simulated as its
     drawn metal and is not in Create Circuit's wrapper.
   - **Replace All** adds, in the layout and tagged (GDS property 202): one `REF_FOR_TRANSISTOR` patch per device,
-    under its pins (their bounding box + 0.2 um; separate for devices side by side, the Devices step warns if two
-    patches touch), and one via port per terminal from the pin's metal down to that patch, along
+    under its pins (their bounding box + 0.2 um; separate for devices side by side; the Devices step and the export
+    checks warn if two patches touch), and one via port per terminal from the pin's metal down to that patch, along
     the full pin: one port for the whole terminal (e.g. all emitter fingers). **Undo Replace** removes them again.
   - The export removes the replaced devices' own shapes below their pins: below Metal1 everywhere (Activ, Cont,
     poly, implants), and under a pin on a higher metal also the wiring down to Metal1 (the npn emitter pin is a

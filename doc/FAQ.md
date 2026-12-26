@@ -339,7 +339,8 @@ that reach into the box. That matters beyond speed: each terminal takes one port
 ### "pair(s) of REF patches touch" / "terminal(s) not connected": what now?
 
 Touching patches would give two devices one shared reference, so their ports would be connected through it; move
-the devices apart or check the layout. A terminal that is not connected has no wiring inside the region, so its port
+the devices apart or check the layout. If the devices were replaced with version 0.2.0 or older, whose patches were
+larger, **Undo Replace** and **Replace All** make separate ones. A terminal that is not connected has no wiring inside the region, so its port
 would measure an open end; enlarge the region or check the wiring.
 
 ## Splitting a large region into pieces
