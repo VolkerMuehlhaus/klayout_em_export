@@ -20,6 +20,18 @@
 
 ### New
 
+**An export asks before it overwrites ports that you changed in setupEM.**  
+Until now, a new export replaced the ports in the `.simcfg` with those of the layout, and a port that you had turned,
+removed or given another impedance in setupEM was back without a word. Now the export lists these changes and asks:
+
+- **Keep for This Model**: the changes stay, also at the next exports, without asking again.
+- **Take into Layout**: the ports in your layout get them. Not possible for a removed port and for the direction of a
+  via port: these stay changes of the model.
+- **Use Layout's Ports**: as before, the changes are lost.
+
+It works from the first export with this version on, also for models that you exported with an older one. The export of
+a split region always takes the ports of the layout, but it now tells you first which changes get lost.
+
 **A new export also updates your other models of the same layout.**  
 You can keep several settings files for one exported layout, for example `coil_em.simcfg` and `coil_fine.simcfg` with a
 finer mesh. Until now, a new export wrote the new ports only into `coil_em.simcfg`. Now the other files in the folder get

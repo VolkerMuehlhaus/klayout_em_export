@@ -13,10 +13,11 @@ import pya
 
 from .export import PORT_LAYERS, marker_box
 from .locate import create_layers, drawn_metals, metals_at, via_layers
-from .pipeline import EM_REGION, META_GROUND, META_OUTPUT, META_STACKUP, export_checks, export_em
+from .pipeline import EM_REGION, META_GROUND, META_OUTPUT, META_STACKUP, export_checks, export_em, region_ports
 from .ports import DIRECTIONS, PROP_KEY, PortSettings, check_ports, collect_ports, ports_of, settings_of
 from .selection import Selection
 from . import layernames
+from .port_changes import describe_port_changes, question, split_changes, split_question
 from .simcfg import describe_variants, em_export_purposes, left_message, own_setup_files
 from .layers import polygon_at, region as layer_region
 from .stackup import Stackup, key_text
@@ -1167,6 +1168,49 @@ class ExportDialog(pya.QDialog):
         self.ports.setText(_marked(state, headline, "\n".join("• " + n for n in notes)))
 
 
+def _ask(text, details, buttons):
+    """A question with own buttons [(label, answer)], the first one is the default, and Cancel (None)."""
+    box = pya.QMessageBox(pya.Application.instance().main_window())
+    box.setWindowTitle("EM Export")
+    box.setIcon(pya.QMessageBox.Question)
+    box.setText(text)
+    box.setInformativeText(details)
+    widgets = [box.addButton(label, pya.QMessageBox.AcceptRole) for label, _ in buttons]     # kept: see add_form_row
+    cancel = box.addButton(pya.QMessageBox.Cancel)
+    box.setDefaultButton(widgets[0])
+    box.setEscapeButton(cancel)
+    box.exec_()
+    return _answer_of(box.clickedButton(), buttons)
+
+
+def _answer_of(clicked, buttons):
+    """By the button's text: the binding can return another Python object for the same button, and KDE adds a "&" for
+    the keyboard. None for Cancel."""
+    text = "" if clicked is None else clicked.text() if callable(clicked.text) else clicked.text
+    return next((answer for label, answer in buttons if label == text.replace("&", "")), None)
+
+
+def _ask_port_changes(gds_path):
+    """The function for export_em's changed_ports"""
+    name = os.path.basename(os.path.splitext(gds_path)[0] + ".simcfg")
+    return lambda changes, lost: _ask(*question(changes, lost, name))
+
+
+def _store_ports(view, layout, ports, settings):
+    """Give the port shapes in the layout the settings that the designer had changed in the model (one undo step).
+    settings: {port layer: PortSettings}"""
+    if not settings:
+        return
+    backup_original(layout)
+    view.transaction("Port settings from the model")
+    try:
+        for layer, new in settings.items():
+            for shape, _, _ in ports[layer].items:
+                shape.set_property(PROP_KEY, new.encode())
+    finally:
+        view.commit()
+
+
 def export_region():
     view, cv = _current()
     if view is None:
@@ -1198,9 +1242,14 @@ def export_region():
     if selection is None and is_split(layout, cell):
         _export_pieces(view, cv, dialog, gds_path)
         return
+    selected = dialog.completed if dialog.shapes_only() else None
     result = export_em(layout, cell, dialog.stackup, gds_path, layout_technology(layout)[0], box=box,
-                       selection=dialog.completed if dialog.shapes_only() else None, seeds=ground_seeds(layout),
-                       layout_file=cv.filename() or None)
+                       selection=selected, seeds=ground_seeds(layout), layout_file=cv.filename() or None,
+                       changed_ports=_ask_port_changes(gds_path))
+    if result is None:
+        _status("Not exported", 10)
+        return
+    _store_ports(view, layout, region_ports(layout, cell, dialog.stackup, box, selected), result["port_changes"]["layout"])
     simcfg_path, port_list, kept = result["simcfg"], result["port_list"], result["kept_settings"]
     set_layout_value(layout, META_OUTPUT, gds_path, "EM export output file")
     settings = _load_settings()
@@ -1212,7 +1261,8 @@ def export_region():
     _save_settings(settings)
     _status(f"Exported {gds_path} and {os.path.basename(simcfg_path)} ({len(port_list)} of {result['ports']} port(s) "
             "in the .simcfg" + ("; port walls " + ", ".join(result["port_walls"]) if result["port_walls"] else "") +
-            ("; setupEM's other settings kept" if kept else "") + ")" + describe_variants(result["variants"]) +
+            ("; setupEM's other settings kept" if kept else "") + ")" + describe_port_changes(result["port_changes"]) +
+            describe_variants(result["variants"]) +
             "".join(f"; {note}" for note in result["notes"]), 10)
     _warn_stale_scripts(gds_path, simcfg_path, port_list, tool if open_after else None, result["variants"])
     if open_after:
@@ -1223,6 +1273,10 @@ def _export_pieces(view, cv, dialog, gds_path):
     """Export All of a split region (pieces.export_pieces): the whole region and every piece; the problems stop it."""
     from .pieces import export_pieces, stale_piece_folders
     layout, cell = cv.layout(), cv.cell
+    changed = split_changes(gds_path)
+    if changed and _ask(*split_question(changed)) is None:
+        _status("Not exported", 10)
+        return
     result = export_pieces(layout, cell, dialog.stackup, gds_path, layout_technology(layout)[0],
                            seeds=ground_seeds(layout), layout_file=cv.filename() or None)
     if result["problems"]:

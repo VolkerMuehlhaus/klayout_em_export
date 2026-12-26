@@ -393,10 +393,17 @@ which net). A split region adds a folder `<name>_em_pieces` with one model per p
 
 ### I changed the layout. What happens to my setupEM settings?
 
-Export again: everything you set in setupEM (frequencies, mesh, ...) stays; layout, stackup and ports are updated.
+Export again: everything you set in setupEM (frequencies, mesh, ...) stays; layout, stackup and ports are updated. If you
+changed ports in setupEM, the export asks first.
 If you run an older model script from setupEM, it reads the new layout with its old port list, and port numbers may
 have shifted. The export warns about each such script; open the export in setupEM and choose **Continue with the
 script**, which takes the new ports and keeps your settings.
+
+### I changed a port in setupEM. Is that lost when I export again?
+
+Not without a question. The export lists the ports that you changed and asks: keep the changes for this model, take them
+into the layout, or use the layout's ports. If you keep them, the next exports don't ask again. The exported GDS always has
+the ports of the layout, so if another program reads the ports from the GDS, change them in the layout.
 
 ### Why should the frequency sweep start at 0?
 

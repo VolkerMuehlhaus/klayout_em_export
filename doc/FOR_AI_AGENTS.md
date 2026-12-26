@@ -131,7 +131,10 @@ The export numbers the ports 1..N without gaps. These are the numbers in the `.s
 necessarily the designer's numbers in the layout: the port map has both. Use the port map when you tell the
 designer which S-parameter is which port.
 
-An export again updates the `.simcfg`: it replaces the ports and keeps the other settings. Other `.simcfg` files in the
+An export again updates the `.simcfg`: it takes the ports of the layout and keeps the other settings. Ports that the
+designer changed in setupEM since the last export stay changed: `port_changes.kept` in the result lists them, tell the
+designer. With `changed_ports=layout` they become those of the layout, only if the designer wants that. `port_changes.lost`
+lists what could not be kept; the export of a split region keeps none. Other `.simcfg` files in the
 folder that read the same layout get the new ports too, unless their ports had been changed: `variants` in the result
 lists them (`updated`, `left`). Tell the designer about the ones under `left`, their ports no longer fit. Change ports in the
 layout, never in the `.simcfg`.
@@ -245,7 +248,7 @@ folder. The MCP's `generate_model` is for Palace models only.
 ## Don't
 
 - Don't write over the designer's layout. Use `output` with a new file, and let the designer take it over.
-- Don't change ports in the `.simcfg` or in an exported layout: the next export replaces them from the layout.
+- Don't change ports in the `.simcfg` or in an exported layout: the layout defines them.
 - Don't use a gds2palace stackup for openEMS, or the other way round.
 - Don't replace devices for an openEMS model.
 - Don't report figures from this repository's studies as general accuracy of the tools.

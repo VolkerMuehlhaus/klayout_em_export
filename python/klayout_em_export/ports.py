@@ -68,6 +68,16 @@ class PortSettings:
         layers = f"{self.from_layer} -> {self.to_layer}" if self.is_via else f"on {self.target}"
         return f"{self.direction:>2} {layers}, Z0 {self.z0:g} Ohm" + ("" if self.voltage else ", not excited")
 
+    @classmethod
+    def from_text(cls, text):
+        """The PortSettings of which str() made this text, None if it is no such text. An excited port has the voltage 1:
+        the text doesn't say which. For the port maps of the versions up to 0.9.1."""
+        match = re.fullmatch(r"\s*(-?[XYZ]) (?:on (.*)|(.*) -> (.*)), Z0 (\S+) Ohm(, not excited)?", text or "")
+        if match is None:
+            return None
+        direction, target, from_layer, to_layer, z0, passive = match.groups()
+        return cls(direction, from_layer or "", to_layer or "", target or "", z0, 0 if passive else 1)
+
 
 def settings_of(shape):
     return PortSettings.decode(shape.property(PROP_KEY))

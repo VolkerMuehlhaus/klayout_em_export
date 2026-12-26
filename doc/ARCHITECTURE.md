@@ -72,6 +72,7 @@ modules only collect input and call the core.
 | `export.py` | Writes one flat cell with only the stackup's layers and the port layers, clipped and merged. |
 | `gds_entries.py` | The entries of an export in its GDS (port numbers, region box, port walls, stackup name), see [What the export stores in its GDS](#what-the-export-stores-in-its-gds). |
 | `simcfg.py` | Writes or updates setupEM's `.simcfg`, and the other settings files of the same exported layout (`update_variants`; for `.tsimcfg` files it is in `thermal.py`). |
+| `port_changes.py` | Ports that the designer changed in the `.simcfg` after an export: finds them by comparing the port map, the `.simcfg` and the layout, and has the texts of the question before the next export. See [Ports changed in the model](#incomplete-ports-and-re-export). |
 | `thermal.py` | The thermal export for setupThermal / gds2palace's Elmer thermal mode: the devices stay as drawn, each gets one heat source (the technology's `heat_area`) on a marker layer of its own; writes the `.tsimcfg` and `_thermalmap.json`. See [Thermal export](#thermal-export). |
 | `update.py` | Check for Updates: the latest GitHub release tag of the original repo against `__version__`, the CHANGES.md sections in between (at that tag), a development checkout (`.git` in the package folder: KLayout removes it on install) or a Salt Mine install. Standard library only (urllib, no pya); installs nothing. |
 | `lvs.py` | The schematic instance names of the heat sources, from a KLayout LVS database (`.lvsdb`). |
@@ -180,7 +181,8 @@ settings file and opening setupEM / EMStudio, and `cli.py` the request handling.
    survive merging) with their properties; only the direction in property 200 becomes that of step 5
    (`ports.export_properties`), as in the `.simcfg`. The design layout keeps the drawn direction. The entries of
    [What the export stores in its GDS](#what-the-export-stores-in-its-gds) are added here too.
-7. **Write `<name>.simcfg`** (`simcfg.write_simcfg`) with the complete ports only, and **`<name>_portmap.json`**
+7. **Write `<name>.simcfg`** (`simcfg.write_simcfg`) with the complete ports only, and with the port changes that the
+   designer keeps ([Ports changed in the model](#incomplete-ports-and-re-export); asked before step 6), and **`<name>_portmap.json`**
    (`ports.port_map`).
 8. Optionally open the `.simcfg` in setupEM (`setupEM -simcfg <file>`), as chosen in the export dialog.
    **EMStudio is hidden** (`gui.EMSTUDIO = False`, 2026-11-10): its `.simcfg` import (IHP-GmbH/EMStudio PR #53) is
@@ -205,7 +207,9 @@ settings file and opening setupEM / EMStudio, and `cli.py` the request handling.
   rest from its preferences. An existing setupEM file is updated: files, cell, purpose and ports are replaced,
   everything else (frequencies, mesh, ...) is kept.
 - **`<name>_portmap.json`**: per exported port: `port` (number in the `.simcfg` and `.snp`), `layer`,
-  `layout_port`, `layout_layer`, `in_simcfg`, `settings`, and when known `direction`, `device`, `terminal`, `net`,
+  `layout_port`, `layout_layer`, `in_simcfg`, `settings`, `exported` (the port of the layout as the `.simcfg` would have it,
+  null without complete settings), `kept` (only if the designer keeps a change: the port in the `.simcfg`, or `removed`),
+  and when known `direction`, `device`, `terminal`, `net`,
   `ground_net`, `signal_layer`, `net_name` (the net's label in the layout, `connectivity.net_labels` and
   `port_net_names`; Create Circuit's pin names). Plus `devices`: pcell and parameters of each replaced device. This file is the
   only link between the `.snp` and the devices for Create Circuit.
@@ -523,8 +527,18 @@ piece's name (`OWNER_KEY`), because both ports of a cut lie on the same line and
 ### Incomplete ports and re-export
 
 Ports without complete settings are exported as shapes but left out of the `.simcfg`, because setupEM cannot load
-them. Re-exporting keeps setupEM's own settings in an existing `.simcfg`: the ports always come from the layout,
-everything else from setupEM.
+them. Re-exporting keeps setupEM's own settings in an existing `.simcfg`: the ports come from the layout, everything
+else from setupEM.
+
+**Ports changed in the model.** The layout defines the ports, a change in setupEM is an exception, and no export drops it
+without a question. The GDS says what was exported, the `.simcfg` what is simulated. `port_changes.py` compares three
+versions of each port: what the last export wrote (`exported` in the port map; in port maps up to 0.9.1 it is read from
+`settings` and `direction`), the `.simcfg`, and what this export would write. A value that only the designer changed can
+be kept, all others follow the layout; if the layout changed the same value, the question comes again. `kept` in the port
+map is what the designer has decided, so it is not asked twice. Without this, the choice would be a question at every
+export, or a loss. The direction of a via port can't go into the layout, because `ports.export_directions` chooses it at
+every export. Port numbers are never kept: Create Circuit goes by the port map. A split region has no such choice, since
+a port at a cut belongs to two models that must fit together: `split_changes` lists what gets lost.
 
 **Variants.** A designer keeps several settings files for one exported layout: a finer mesh, another simulator, other
 powers. The export numbers ports and heat source layers anew, so after a layout change only `<name>.simcfg` would fit
@@ -533,8 +547,9 @@ well. It changes a value only where the variant had the one of the previous expo
 `<name>.simcfg` (EM) or the thermal map (thermal) before they are written: what the designer changed in a variant is
 what makes it a variant. Ports count as one value, with impedance and excitation, because after a renumbering it is not
 known which port a changed impedance belongs to. A variant that doesn't follow is named once, when the ports change;
-a message at every export would be ignored. Nothing is asked before: `<name>.simcfg` isn't asked about either. The
-variant's own `GdsFile` path and the keys of other programs stay.
+a message at every export would be ignored. Nothing is asked before. If the designer keeps port changes in
+`<name>.simcfg`, a variant with the layout's ports of the last export (from the port map) follows the layout, and one with
+the changed ports follows `<name>.simcfg`. The variant's own `GdsFile` path and the keys of other programs stay.
 
 The model script (`.py`) that setupEM writes is not updated by a re-export, and it reads the GDS by file name. Run
 after a re-export, it would use the new layout with its old ports, which may have been renumbered; Create Circuit
@@ -564,7 +579,7 @@ sg13g2 technology (no SG13_dev library, no SG13 menu).
 
 | Area | Tests |
 | --- | --- |
-| Export, selection, simcfg | `test_export.py`, `test_selection.py`, `test_simcfg.py`, `test_modelcheck.py` (the last two also plain Python), `test_variants.py` (other settings files of the exported layout) |
+| Export, selection, simcfg | `test_export.py`, `test_selection.py`, `test_simcfg.py`, `test_modelcheck.py` (the last two also plain Python), `test_variants.py` (other settings files of the exported layout), `test_port_changes.py` (ports changed in the `.simcfg`: the answers, port maps of 0.9.1, renumbered and moved ports, split regions) |
 | Thermal export | `test_thermal.py`: the cascode, one heat source per device equal to the PDK's heat shapes, marker layers past 299 around the stackup's, no ports or REF patches, export again keeps powers, boundaries and instance names; names from IHP's LVS deck, flat and with a subcircuit (PDK and `klayout_em_export_tests/testcases/lvs_cascode` needed) |
 | Version | `test_version.py` (plain Python): `grain.xml` and `__version__` agree (the EM panel's title shows it), the user's guide names it; `test_update.py` (plain Python, no network: a fake fetch): Check for Updates with a newer, the same and an older release, the change log shown, a failed request |
 | Stackup parser | `test_stackup_drift.py` (plain Python): z positions against gds2palace's `util_stackup_reader.py` for every stackup in the sibling repos `gds2palace_ihp_sg13g2` and `EMStudio` |

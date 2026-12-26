@@ -221,13 +221,26 @@ In detail:
      port walls and the stackup's name, for programs that read only the GDS
      ([ARCHITECTURE](ARCHITECTURE.md#what-the-export-stores-in-its-gds)). setupEM reads the `.simcfg`.
    - Exporting again updates an existing `.simcfg`: the GDS file, stackup, cell and ports are set, everything
-     else (frequencies, mesh, ... saved with setupEM's Save Config) is kept. The ports always come from the
-     layout, where they are defined.
+     else (frequencies, mesh, ... saved with setupEM's Save Config) is kept. The ports come from the layout, where
+     they are defined.
+   - Ports changed in setupEM after the last export (direction, layers, Z0, excitation, removed, or set for a port without
+     settings in the layout): the export lists them and asks, before it writes anything.
+     - **Keep for This Model**: the `.simcfg` keeps them, also at the next exports, without a question. What you didn't
+       change in setupEM still follows the layout. If the layout changes the same value, it asks again.
+     - **Take into Layout**: the port shapes in the layout get them (one undo step). A removed port and the direction of a
+       via port stay changes of the model: the export chooses that direction.
+     - **Use Layout's Ports**: the changes are lost. **Cancel**: no export.
+     - The exported GDS always has the ports of the layout. A port is recognised by its shapes, also after Renumber Ports;
+       if it was moved, by its port layer.
+     - Can't be kept, but named in the question: other port numbers, and ports without a shape in the export.
+     - A split region: its export always takes the layout's ports. It names the changes in the settings files of the region
+       and its pieces first, and you can cancel.
    - Other `.simcfg` files next to the export that read the same layout (e.g. a variant with a finer mesh, or for
      openEMS) are updated too. They get the new ports if their ports were those of the previous export, number by
      number: layer, direction, from/to/target, impedance and excitation. They also get the stackup, the cell, the
      datatypes and the port walls, each only if it was that of the previous export; port walls only for Palace and
-     Elmer models. Everything else is kept. A file with other ports is not changed; if this export changed the ports, a
+     Elmer models. If you keep port changes in the export's own `.simcfg`, a file with the ports of the layout still gets
+     those of the layout. Everything else is kept. A file with other ports is not changed; if this export changed the ports, a
      message names it. Not touched: the files of a split region's pieces, and a copy of a split region's file. The status
      line lists the updated files. Headless: `variants` in the result (`updated`, `left`).
    - Port walls: every side of the region with an in-plane port on it (made with **as port walls**, or drawn by hand)
@@ -450,7 +463,7 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 | `boundary_ports` | Metals crossing the region's edge; with `create: true`, ports on those that need one (Create Proposed Ports); with `port_wall: true`, in-plane ports for a port wall. A split region: every piece, and one port wall port per piece at each cut (`cut_to` names the other piece). |
 | `mark_ground` | Ground marks: `points` [[metal, x, y], ...]; `clear: true` removes the earlier ones. |
 | `devices` | `action`: `list`, `replace` (`resistors`, default true) or `unreplace`. |
-| `export` | The EM layout `out` (.gds) with its .simcfg and port map, from `box`, else the EM region, else the whole cell (`whole: true` ignores the region). Same result as the export dialog. A split region (several boxes, no `box`): Export All, the whole region and every piece in `<out>_pieces/`; returns the pieces section (`set`) and the warnings. |
+| `export` | The EM layout `out` (.gds) with its .simcfg and port map, from `box`, else the EM region, else the whole cell (`whole: true` ignores the region). Same result as the export dialog. A split region (several boxes, no `box`): Export All, the whole region and every piece in `<out>_pieces/`; returns the pieces section (`set`) and the warnings. `changed_ports`: ports changed in the `.simcfg` after the last export stay changed (`keep`, default) or become those of the layout (`layout`); `port_changes` in the result lists what was `kept` and `lost`. A split region always gets the layout's ports. |
 | `export_thermal` | The thermal export (see [Thermal export](#thermal-export-setupthermal)) to `out` (.gds), with the `.tsimcfg` and the thermal map, from `box`, else the EM region, else the whole cell. `lvsdb` for the schematic instance names, `resistors`: false to leave the resistors out as heat sources. |
 
 Every command takes `gds`, `cell` (needed when the file has several top cells), `stackup` (default: the layout's

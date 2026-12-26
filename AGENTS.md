@@ -125,6 +125,8 @@ The reasons are in ARCHITECTURE.md section 7. Do not change these without asking
 - Wrapper: devices wired directly to the EM pins, 1 mH ties per net, DC blocks only without a 0 Hz point.
 - Resistors replaced by default.
 - The `.simcfg` is setupEM's format: re-export must keep setupEM's own settings.
+- An export never drops a port change of the designer without a question; the exported GDS always has the ports of the
+  layout (`port_changes.py`, port map keys `exported` and `kept`).
 
 If you change the port map or `.simcfg` content, check setupEM and `tools/spice_wrapper.py` together, and the
 cascode test (`tests/run_cascode_export.py`, `tests/simulators/`).

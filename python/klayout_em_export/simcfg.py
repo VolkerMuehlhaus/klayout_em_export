@@ -3,7 +3,7 @@
 A new file gets only the files, the cell and the ports; setupEM fills every other setting from its own preferences,
 as it does for older settings files. An existing setupEM file is updated instead: the export sets the files, the
 cell, the purpose and the ports, and keeps everything else (frequencies, mesh, ...) as last saved in setupEM. The
-ports always come from the layout, where they are defined.
+layout defines the ports; one that the designer changed in setupEM can stay changed (port_changes.py).
 
 Other settings files in the folder that read the same exported layout are variants of the model, e.g. with a finer mesh
 or for another simulator. An export again updates them too (update_variants).
@@ -194,12 +194,15 @@ def _ports_by_number(ports, values=False):
     return found
 
 
-def update_variants(path, previous):
+def update_variants(path, previous, layout=None):
     """After an export wrote path (a .simcfg): update the other settings files in its folder that read the same layout.
     previous: the content of path before the export, None if there was none.
+    layout: the ports of the layout, if they can differ from those in path (port_changes.py): (ports of the last export or
+    None, ports of this one, sides with port walls of this one).
 
     A variant whose ports are those of the previous export gets the new ones, and the new stackup, cell, purpose and
-    port walls where it had the previous ones. Everything else is its own. A variant with other ports, also with
+    port walls where it had the previous ones. One with the layout's ports of the last export gets those of the layout,
+    without the changes that the designer keeps in path. Everything else is its own. A variant with other ports, also with
     another impedance or excitation, is not changed. The pieces of a split region are exported themselves, and a copy of
     a split region's file has a list of pieces of its own: neither is touched.
 
@@ -210,6 +213,11 @@ def update_variants(path, previous):
     folder = os.path.dirname(os.path.abspath(path))
     new_ports = _ports_by_number(new["ports"])
     old_ports = None if previous is None else _ports_by_number(previous.get("ports"))
+    layout_before, layout_now, layout_walls = layout or (None, new["ports"], ())
+    if layout_before is None:
+        ports_changed = old_ports != new_ports
+    else:
+        ports_changed = _ports_by_number(layout_before) != _ports_by_number(layout_now)
     for other, data in own_setup_files(new["saved_values"]["GdsFile"], (".simcfg",), exclude=(path,)):
         if data.get("application") != "setupEM" or "piece_of" in data:
             continue
@@ -217,22 +225,27 @@ def update_variants(path, previous):
         try:
             follows = previous is not None and "pieces" not in data and \
                 _ports_by_number(data.get("ports"), True) == _ports_by_number(previous.get("ports"), True)
-            fits = _ports_by_number(data.get("ports")) == new_ports
+            of_layout = previous is not None and "pieces" not in data and not follows and layout_before is not None and \
+                _ports_by_number(data.get("ports"), True) == _ports_by_number(layout_before, True)
+            fits = _ports_by_number(data.get("ports")) in (new_ports, _ports_by_number(layout_now))
         except (KeyError, TypeError, ValueError):       # a port list that nobody can read
-            follows = fits = False
-        if not follows and not fits and old_ports != new_ports:
+            follows = of_layout = fits = False
+        if not follows and not of_layout and not fits and ports_changed:
             result["left"].append(name)
-        if previous is None or "pieces" in data or not (follows or fits):
+        if previous is None or "pieces" in data or not (follows or of_layout or fits):
             continue
         before = copy.deepcopy(data)
         saved, old = data["saved_values"], previous["saved_values"]
-        if follows and _ports_by_number(data.get("ports"), True) != _ports_by_number(new["ports"], True):
-            data["ports"] = copy.deepcopy(new["ports"])
+        ports = layout_now if of_layout else new["ports"]
+        if (follows or of_layout) and _ports_by_number(data.get("ports"), True) != _ports_by_number(ports, True):
+            data["ports"] = copy.deepcopy(ports)
         follow_files(saved, old, new["saved_values"], folder, folder)
         if data.get("simulator") in (None, "palace", "elmer"):      # only these have the setting 'boundary'
-            own_walls, old_walls, walls = _wall_sides(saved), _wall_sides(old), _wall_sides(new["saved_values"])
+            own_walls, old_walls = _wall_sides(saved), _wall_sides(old)
+            walls = set(layout_walls) if of_layout else _wall_sides(new["saved_values"])
             as_before = [side for side in SIDES[:4] if (side in own_walls) == (side in old_walls)]
-            without_port_walls(saved, [side for side in as_before if side in own_walls - walls])
+            without_port_walls(saved, [side for side in SIDES[:4] if side in own_walls - walls and
+                                       (side in as_before or of_layout)])
             added = [side for side in as_before if side in walls - own_walls]
             if added:
                 saved["boundary"] = with_port_walls(saved.get("boundary"), added)

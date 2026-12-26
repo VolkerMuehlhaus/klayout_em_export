@@ -252,7 +252,8 @@ def _update_json(path, update):
 def export_pieces(layout, cell, stackup, gds_path, technology, seeds=(), layout_file=None):
     """Export All: the whole region (outer ports) to gds_path, and every piece into <export>_pieces/. Returns a dict:
     whole (export_em result), pieces ({name: export_em result}), set (the "pieces" section written into the
-    .simcfg), problems (texts; nothing is written when there are any), warnings."""
+    .simcfg), problems (texts; nothing is written when there are any), warnings. Ports that were changed in the settings
+    files after the last export are those of the layout again: port_changes.split_changes tells them before."""
     from .pipeline import export_em
     pieces, cuts, problems = split_state(layout, cell)
     problems = list(problems)
