@@ -17,6 +17,7 @@ A test imports it after putting its own folder on sys.path (KLayout's -r does no
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from testpaths import STACKUP, layout_file, out_dir
 """
+import hashlib
 import os
 import tempfile
 
@@ -39,6 +40,34 @@ def layout_file(name):
         if os.path.isfile(other):
             return other
     return path
+
+
+# the two large layouts, as in IHP-GmbH/TO_July2025 (see tests/data/README.md): sha256
+LARGE_LAYOUTS = {
+    "FMD_QNC_60_ghz_mpa_filled.gds": "d05446b7d4fa54d933ea007ad8eaf2c03b11dbecaf4298e39c31931739221d3f",
+    "FMD_QNC_Stacked_180GHz_PA.gds": "09bae3264564a571be109079b98404c50b4a15db1ef8c59cd4915732ac5dcfce",
+}
+
+
+def large_layouts():
+    """([(name, path)], note) of the large layouts that are there. One that was changed, for example saved after Fill
+    Density Holes, is left out: the results would not be those of the original. note: for the last line of a test."""
+    found, skipped = [], []
+    for name, sha256 in LARGE_LAYOUTS.items():
+        path = layout_file(name)
+        if not os.path.exists(path):
+            print("skipped: no", path)
+            skipped.append("not found")
+            continue
+        with open(path, "rb") as f:
+            original = hashlib.sha256(f.read()).hexdigest() == sha256
+        if original:
+            found.append((name, path))
+        else:
+            print(f"skipped: {path} is not the original layout (changed or already processed)")
+            skipped.append("not the original")
+    reasons = " / ".join(sorted(set(skipped)))
+    return found, f", {len(skipped)} large layout{'s' if len(skipped) > 1 else ''} skipped: {reasons}" if skipped else ""
 
 
 def out_dir(name):

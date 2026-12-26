@@ -5,7 +5,7 @@
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from testpaths import STACKUP, layout_file
+from testpaths import STACKUP, large_layouts
 
 import pya
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))   # not via salt here
@@ -88,11 +88,8 @@ check(removed.get((8, 22)) == 25 and cells == 1 and not ly2.has_cell("TILE"),
       f"all placements fill: 25 removed, the empty tile cell deleted ({cells})")
 
 # the FMD layouts: vias and devices unchanged
-for name in ("FMD_QNC_60_ghz_mpa_filled.gds", "FMD_QNC_Stacked_180GHz_PA.gds"):
-    path = layout_file(name)
-    if not os.path.exists(path):
-        print("skipped: no", path)
-        continue
+layouts, skipped = large_layouts()
+for name, path in layouts:
     fmd = pya.Layout()
     fmd.technology_name = "sg13g2"
     fmd.read(path)
@@ -106,4 +103,4 @@ for name in ("FMD_QNC_60_ghz_mpa_filled.gds", "FMD_QNC_Stacked_180GHz_PA.gds"):
           f"{name}: {sum(removed.values())} fill shapes removed, {cells} cells deleted; vias and devices "
           f"({len(devices)}) unchanged")
 
-print("all passed" if not failed else f"FAILED: {'; '.join(failed)}")
+print("all passed" + skipped if not failed else f"FAILED: {'; '.join(failed)}")
