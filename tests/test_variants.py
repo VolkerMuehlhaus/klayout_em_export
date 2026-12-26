@@ -1,5 +1,6 @@
 # Batch test (KLayout -z -nc -rx -r): an export again also updates the other settings files that read the exported
-# layout (simcfg.update_variants): a variant with a finer mesh, one for another simulator, one with ports of its own.
+# layout (simcfg.update_variants): a variant with a finer mesh, one for another simulator, one with changed ports. More
+# about changed ports: test_port_changes.py.
 # The .tsimcfg files: test_thermal.py. Output: OUT (default: a temp folder, see testpaths.py).
 import json
 import os
@@ -12,10 +13,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from klayout_em_export import tech
 from klayout_em_export.boundary import create_ports, find_crossings
 from klayout_em_export.connectivity import check_ground
-from klayout_em_export.modelcheck import stale_message, stale_scripts, variant_scripts
+from klayout_em_export.modelcheck import old_scripts, variant_scripts
 from klayout_em_export.pipeline import NoUndo, export_em
 from klayout_em_export.ports import PROP_KEY, PortSettings, collect_ports
-from klayout_em_export.simcfg import describe_variants, left_message
+from klayout_em_export.simcfg import LAYOUT_PORTS, describe_variants
 from klayout_em_export.stackup import Stackup
 
 OUT = out_dir("variants")
@@ -45,7 +46,7 @@ def write(name, data, **saved):
 
 
 for name in os.listdir(OUT):
-    if name.lower().endswith((".simcfg", ".tsimcfg", ".py")):
+    if name.lower().endswith((".simcfg", ".tsimcfg", ".py", ".json")):
         os.remove(path(name))
 st = Stackup(STACKUP)
 ly = pya.Layout()
@@ -79,6 +80,7 @@ del fdtd["saved_values"]["boundary"]
 write("fdtd.simcfg", fdtd)
 write("one_port.simcfg", {**first, "ports": first["ports"][:1]})
 write("z100.simcfg", {**first, "ports": [{**first["ports"][0], "port_Z0": 100.0}] + first["ports"][1:]})
+write("older.simcfg", {**first, "ports": first["ports"][:2], LAYOUT_PORTS: "of an export before"})
 write("own_cell.simcfg", first, cellname="other", purpose=[0, 4], boundary=["PEC"] * 6)
 write("p1.simcfg", {**first, "piece_of": "octa_em.simcfg", "piece": "p1"})
 write("set.simcfg", {**first, "pieces": {"pieces": []}})
@@ -89,7 +91,7 @@ names = sorted(n for n in os.listdir(OUT) if n.endswith(".simcfg") and n not in 
 before = {n: read(n) for n in names}
 
 check(export() == {"updated": [], "left": []} and {n: read(n) for n in names} == before,
-      "the same ports again: nothing changed, and nothing told about the files with ports of their own")
+      "the same ports again: nothing changed, and nothing told about the files with other ports")
 
 # a region that cuts the feeds, with port walls: other ports, on one side of the region
 um = lambda v: round(v / ly.dbu)
@@ -104,9 +106,10 @@ variants = export(box=box.to_dtype(ly.dbu))
 main = read("octa_em.simcfg")
 walls = [s for s, b in zip(("xmin", "xmax", "ymin", "ymax"), main["saved_values"]["boundary"]) if b == "PORTWALL"]
 check(walls == ["ymin"] and main["ports"] != first["ports"], "the export has a port wall and other ports")
-check(sorted(variants["updated"]) == ["fdtd.simcfg", "fine.simcfg", "own_cell.simcfg"], "the variants are updated")
-check(sorted(variants["left"]) == ["one_port.simcfg", "set.simcfg", "z100.simcfg"], "files with other ports are named")
-for name in ("one_port.simcfg", "z100.simcfg", "set.simcfg", "p1.simcfg", "other_layout.simcfg"):
+check(sorted(variants["updated"]) == ["fdtd.simcfg", "fine.simcfg", "one_port.simcfg", "own_cell.simcfg", "z100.simcfg"],
+      "the variants are updated")
+check(sorted(variants["left"]) == ["older.simcfg", "set.simcfg"], "one that an export before has left is named")
+for name in ("older.simcfg", "set.simcfg", "p1.simcfg", "other_layout.simcfg"):
     check(read(name) == before[name], f"{name} is as it was")
 fine, saved = read("fine.simcfg"), read("fine.simcfg")["saved_values"]
 check(fine["ports"] == main["ports"] and saved["boundary"] == main["saved_values"]["boundary"],
@@ -123,19 +126,11 @@ check((saved["cellname"], saved["purpose"]) == ("other", [0, 4]) and saved["boun
       and saved["boundary"].count("PEC") == 5, "cell, purpose and the other boundaries of a variant stay")
 
 # what the designer is told
-check(describe_variants(variants) == "; also updated: fdtd.simcfg, fine.simcfg, own_cell.simcfg; not updated: "
-      "one_port.simcfg, set.simcfg, z100.simcfg" and describe_variants({"updated": [], "left": []}) == "", "status line")
-text = left_message(variants, "octa_em.simcfg")
-print("     ", text)
-check(text.startswith("one_port.simcfg, set.simcfg, z100.simcfg read this layout too"), "message")
-check(left_message({"left": ["a.simcfg"]}, "octa_em.simcfg").startswith("a.simcfg reads this layout too. Its ports differ "
-      "from this export, and it was not updated. Before you simulate it, check the ports in setupEM: octa_em.simcfg has"),
-      "one file")
-stale = stale_scripts(gds, main["ports"], [OUT])
-text, info, details = stale_message(stale, set(), variants=variant_scripts(gds, variants["updated"]))
-print("     ", info)
-check(info == "fine.py: open fine.simcfg, which has the new ports, and press Create Model before you simulate.",
-      "the script of a variant is made again from its own settings file")
+check(describe_variants(variants) == "; also updated: fdtd.simcfg, fine.simcfg, one_port.simcfg, own_cell.simcfg, "
+      "z100.simcfg; not updated, older ports: older.simcfg, set.simcfg" and describe_variants({"updated": [], "left": []}) == "", "status line")
+check(old_scripts(gds, main["ports"], [OUT]) == ["fine.py"] and
+      old_scripts(gds, main["ports"], [OUT], variant_scripts(gds, variants["updated"])) == [],
+      "the script of an updated variant is not named: Create Model writes it again")
 
 # another stackup: the variants with the previous one follow
 other = path("stackup_copy.xml")
@@ -143,7 +138,7 @@ with open(STACKUP, "rb") as f, open(other, "wb") as g:
     g.write(f.read())
 st = Stackup(other)
 variants = export(box=box.to_dtype(ly.dbu))
-check(sorted(variants["updated"]) == ["fine.simcfg", "own_cell.simcfg"] and not variants["left"]
+check(sorted(variants["updated"]) == ["fine.simcfg", "one_port.simcfg", "own_cell.simcfg", "z100.simcfg"] and not variants["left"]
       and read("fine.simcfg")["saved_values"]["SubstrateFile"].endswith("stackup_copy.xml")
       and "FDTD" in read("fdtd.simcfg")["saved_values"]["SubstrateFile"], "another stackup, not for the openEMS variant")
 
@@ -160,8 +155,9 @@ check("PORTWALL" not in saved["boundary"] and saved["margin"] == [50] * 4 and "r
       and read("fine.simcfg")["ports"] == read("octa_em.simcfg")["ports"] and "fine.simcfg" in variants["updated"],
       "port wall gone: boundary and margin of the other sides")
 
-# without the export's own file, nothing says what the others had
+# without the files of the last export, nothing says what the others had
 os.remove(path("octa_em.simcfg"))
+os.remove(path("octa_em_portmap.json"))
 write("stale.simcfg", {**main})
 fine = read("fine.simcfg")
 variants = export()

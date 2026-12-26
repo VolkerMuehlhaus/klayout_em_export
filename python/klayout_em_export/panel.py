@@ -28,6 +28,7 @@ from .thermal import (describe_footprints, describe_markers, footprint_summary, 
 
 OK, WARN, ERROR = gui.OK, gui.WARN, gui.ERROR
 COLUMNS = ("#", "Layer", "Port", "Export #", "Status")
+FILE_CHECK_MS = 1500
 DEVICE_COLUMNS = ("#", "Type", "Value", "Ports", "Status")
 SOURCE_COLUMNS = ("Layer", "Device", "Instance", "Area µm²", "Heat area")
 MODES = ("EM", "Thermal")
@@ -176,18 +177,24 @@ class EMPanel(pya.QWidget):
         self._bound = set()
         self.source_rows = []       # the HeatSource of each row of sources_table
         self._lvs_cache = {}        # {(lvsdb, mtime, layout, cell): (LVS devices, notes)}
+        self.shown = {}             # {port layer: ShownPort}: the ports of the last export as they are in its settings file
+        self._files = []            # the files that self.shown was read from, and their times then
+        self._file_times = []
         self._seen = None           # _fingerprint at the last refresh: the region and ports the table was made from
         # a change by hand (Del, Undo, move) only changes the selection: check after the event, then refresh
         self._change_timer = pya.QTimer(self)
         self._change_timer.setSingleShot(True)
         self._change_timer.timeout += self._check_changed
+        # the model was saved in setupEM or setupSim: the table shows it. Runs only while there is a model
+        self._file_timer = pya.QTimer(self)
+        self._file_timer.setInterval(FILE_CHECK_MS)
+        self._file_timer.timeout += self._check_files
         column = pya.QVBoxLayout(self)
 
         self.mode_bar = pya.QTabBar()
         for mode in MODES:
             self.mode_bar.addTab(mode)
-        self.mode_bar.setToolTip("EM: ports and devices, for setupEM; Thermal: the devices as heat sources, for "
-                                 "setupThermal")
+        self.mode_bar.setToolTip("EM: ports and devices; Thermal: the devices as heat sources")
         self.mode_bar.setCurrentIndex(1 if gui._load_settings().get("panel_mode") == "thermal" else 0)
         self.mode_bar.currentChanged += self._mode_changed
         column.addWidget(self.mode_bar)
@@ -202,7 +209,7 @@ class EMPanel(pya.QWidget):
         split_button = _button("Split Region", lambda: self._run(gui.split_tool),
                                "Split Region tool: click in the EM region box to cut it there into two pieces "
                                "(Shift+click: a horizontal cut). Each piece is exported and simulated as its own "
-                               "model; setupEM joins the results at the cuts")
+                               "model; the results are joined at the cuts")
         split_button.setIcon(pya.QIcon(gui.SPLIT_ICON))
         draw_button = _button("Draw Region", lambda: self._run(gui.region_tool),
                               "Draw Region tool: drag a rectangle in the layout, it becomes the EM region box "
@@ -315,9 +322,9 @@ class EMPanel(pya.QWidget):
         self.open_button = _button(f"Open in {gui.open_with()}", lambda: gui.open_last_export())
         self.em_buttons = _row_widget(_button("Export for EM...", lambda: self._run(gui.export_region)),
                                       self.open_button)
-        self.open_thermal_button = _button(f"Open in {gui.THERMAL_TOOL}", lambda: gui.open_last_thermal_export())
+        self.open_thermal_button = _button(f"Open in {gui.open_with(thermal=True)}", lambda: gui.open_last_thermal_export())
         self.thermal_buttons = _row_widget(_button("Export for Thermal...", lambda: self._run(gui.export_thermal_region),
-                                                   "the devices as heat sources, for setupThermal"),
+                                                   "the devices as heat sources"),
                                            self.open_thermal_button)
         column.addWidget(self.em_buttons)
         column.addWidget(self.thermal_buttons)
@@ -405,7 +412,20 @@ class EMPanel(pya.QWidget):
         view, cv = self._view()
         if view is None or cv.cell is None:
             return self._seen is not None
-        return self._fingerprint(cv.layout(), cv.cell) != self._seen
+        return self._fingerprint(cv.layout(), cv.cell) != self._seen or self._times() != self._file_times
+
+    def _times(self):
+        """When the files of self.shown were written, None for one that is not there"""
+        def time(path):
+            try:
+                return os.stat(path).st_mtime_ns
+            except OSError:
+                return None
+        return [time(path) for path in self._files]
+
+    def _check_files(self):
+        if self.is_open() and self._times() != self._file_times and pya.QApplication.activeModalWidget() is None:
+            self.refresh()
 
     def _check_changed(self):
         if self.is_open() and self._changed():
@@ -426,6 +446,8 @@ class EMPanel(pya.QWidget):
         return False
 
     def refresh(self, run_checks=False):
+        self.shown, self._files, self._file_times = {}, [], []
+        self._file_timer.stop()
         if not self.is_open():
             return      # EM switched off (panel closed): opening it again (gui.show_panel) refreshes
         self._clear_markers(self.highlight)
@@ -472,8 +494,11 @@ class EMPanel(pya.QWidget):
             self._update_region()           # with the heat sources of the region, the names and the boundaries
             last = gui.last_tsimcfg(layout)
             self.open_thermal_button.setEnabled(last is not None)
-            self.open_thermal_button.setToolTip(f"open {last} in {gui.THERMAL_TOOL}, without exporting again" if last
-                                                else "this layout has no thermal export yet")
+            tool = gui.open_with(thermal=True)
+            self.open_thermal_button.setText(f"Open in {tool}")
+            self.open_thermal_button.setToolTip(
+                f"open {last} in {tool}, without exporting again (the other program: EM menu > Thermal)" if last
+                else "this layout has no thermal export yet")
             self._seen = self._fingerprint(layout, cell)
             return
 
@@ -783,19 +808,30 @@ class EMPanel(pya.QWidget):
         self.table.setRowCount(0)
         self.rows = []
         ports = collect_ports(layout, cell, stackup=stackup)
+        self.shown, self._files = gui.shown_ports(layout, cell, ports, stackup)
+        self._file_times = self._times()
+        if self._files:
+            self._file_timer.start()
         shorted = set(self.result.shorted) if self.result is not None else set()
         problems_total = 0
         for layer in sorted(ports):
-            port = ports[layer]
-            s = port.settings
+            port, model = ports[layer], self.shown.get(layer)
+            removed = model is not None and model.values is None and is_complete(port)
+            s = port.settings if model is None or model.values is None else model.settings
             problems = list(port_problems(port, stackup)) if stackup is not None else []
             if port.number in shorted:
                 problems.append("short circuit: both ends on one net")
-            if not is_complete(port):
+            if not is_complete(port) and (model is None or model.values is None):
                 problems.insert(0, "not simulated (incomplete)")
+            elif model is not None and model.values and device_of(port) and "direction" in model.changed:
+                problems.append("direction changed in the model: Create Circuit needs the layout's")
+            if removed:
+                problems = []
             problems_total += bool(problems)
             text = "" if s is None else (f"{s.direction} {s.from_layer} → {s.to_layer}" if s.is_via
                                          else f"{s.direction} on {s.target}")
+            if s is not None and s.z0 != 50:
+                text += f", {s.z0:g} Ω"
             if s is not None and s.voltage == 0:
                 text += " (not excited)"
             device = device_of(port)
@@ -803,7 +839,12 @@ class EMPanel(pya.QWidget):
                 k = self.device_numbers.get(device[0])      # the device's # in the Devices table
                 name = self.device_types.get(device[0]) or device[0].split("@")[0]    # the type, not a cell name
                 text += f"  [{device[1]} of {'#' + str(k) + ' ' if k else ''}{name}]"
-            self._add_row(("port", port), (str(port.number), str(layer), text, "", "; ".join(problems) or "ok"))
+            self._add_row(("port", port), (str(port.number), str(layer), text, "", "; ".join(problems) or (
+                "removed in the model" if removed else "ok")), grey=removed)
+            if model is not None and model.changed:
+                row = _get(self.table.rowCount) - 1
+                self.table.item(row, 2).setToolTip(f"as in {model.model}: {model.changed}" if model.values else
+                                                   f"not in {model.model}. Right-click: Use in the Model Again")
         wall = self.port_walls.isChecked()
         proposed = [c for c in crossings if c.needs(wall)]
         unground = [c for c in crossings if not c.ground and not c.plane and c.port is None and not c.needs(wall)]
@@ -831,7 +872,10 @@ class EMPanel(pya.QWidget):
         self.table.resizeColumnsToContents()
         self.create_button.setText(f"Create {len(proposed)} Proposed Port(s)" if proposed else "Create Proposed Ports")
         self.create_button.setEnabled(bool(proposed))
-        parts = [f"{len(ports)} port(s)"]
+        removed = sum(is_complete(ports[layer]) and model.values is None for layer, model in self.shown.items())
+        parts = [f"{len(ports) - removed} port(s)"]
+        if removed:
+            parts.append(f"{removed} removed in the model")
         if problems_total:
             parts.append(f"{problems_total} with problems")
         if proposed:
@@ -842,13 +886,13 @@ class EMPanel(pya.QWidget):
         self.ports_step.set(state, ", ".join(parts) if ports or proposed else
                             "none yet: EM Port tool, or ports proposed where the EM region box cuts conductors")
 
-    def _add_row(self, kind, values):
+    def _add_row(self, kind, values, grey=False):
         row = _get(self.table.rowCount)
         self.table.insertRow(row)
         for col, value in enumerate(values):
             item = pya.QTableWidgetItem(value)
             item.setToolTip(value)
-            if kind[0] != "port":
+            if grey or kind[0] != "port":
                 item.setForeground(pya.QBrush(pya.QColor("#888888")))
             self.table.setItem(row, col, item)
         self.rows.append(kind)
@@ -886,7 +930,7 @@ class EMPanel(pya.QWidget):
                       f"{gui.EM_REGION[1]})." + ("" if thermal else " Ports proposed at the cut need this box."))
         if split:
             detail = ("The region is split: each box is a piece (p1, p2, ...), exported and simulated as its own model; "
-                      "setupEM joins the results at the cuts (where two boxes share an edge). Lines crossing a cut get "
+                      "the results are joined at the cuts (where two boxes share an edge). Lines crossing a cut get "
                       "one port wall port per piece. Split Region cuts a box at a click; moving a box keeps its number." +
                       ("\nProblems: " + "; ".join(self.piece_problems) if self.piece_problems else ""))
         if hidden:
@@ -941,8 +985,8 @@ class EMPanel(pya.QWidget):
                 cell_item = self.table.item(row, 3)
                 text = ", ".join(texts.get(item.layer, [])) or "– (outside)"
                 cell_item.setText(text)
-                cell_item.setToolTip("number in its piece's model, and in the joined result (setupEM joins the "
-                                     "pieces at the cuts)")
+                cell_item.setToolTip("number in its piece's model, and in the joined result of all "
+                                     "pieces")
         self.table.resizeColumnsToContents()        # the numbers are longer than the column was sized for
 
     # ---------- pieces ----------
@@ -1061,8 +1105,8 @@ class EMPanel(pya.QWidget):
             if library_note:
                 parts.append(library_note[0])
             self.sources_step.set(WARN if fallback or cut or library_note else OK, ", ".join(parts) + own,
-                                  "one per device, on its own marker layer; power 0 W until set in setupThermal "
-                                  "(Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else "")
+                                  "one per device, on its own marker layer; power 0 W until set "
+                                  f"in {gui.open_with(thermal=True)} (Load powers...)" + own_tip + ("\n" + library_note[1] if library_note else "")
                                   + "".join("\n" + line for line in describe_footprints(footprint_summary(sources))))
 
     def _fill_sources(self, layout, technology, sources, layers, names):
@@ -1103,8 +1147,8 @@ class EMPanel(pya.QWidget):
         """The Names step; returns {device id: schematic instance name} for the table."""
         lvsdb = gui.lvsdb_path(layout)
         about = ("The schematic instance name of each heat source, from KLayout's LVS of this layout against your "
-                 "schematic (LVS of this cell, or of a cell that contains it once). setupThermal's Load powers... "
-                 "assigns the powers of your circuit simulation by these names.")
+                 "schematic (LVS of this cell, or of a cell that contains it once). Load powers... in "
+                 f"{gui.open_with(thermal=True)} assigns the powers of your circuit simulation by these names.")
         if not lvsdb:
             previous = {r.get("device"): r.get("instance") for r in self._last_map(layout).get("sources", [])
                         if r.get("instance")}
@@ -1136,11 +1180,12 @@ class EMPanel(pya.QWidget):
         return {device: name for device, (name, _) in instances.items()}
 
     def _show_boundary(self, layout, outline_layer):
-        """The Boundary step: the constant temperatures in the last thermal export's setupThermal file."""
+        """The Boundary step: the constant temperatures in the last thermal export's .tsimcfg."""
+        tool = gui.open_with(thermal=True)
         tsimcfg = gui.last_tsimcfg(layout)
-        about = ("Constant temperatures are chosen in setupThermal. The export writes the region outline on a marker "
+        about = (f"Constant temperatures are chosen in {tool}. The export writes the region outline on a marker "
                  "layer of its own; without a boundary yet, it adds a placeholder there whose target layer (the height "
-                 "of the fixed temperature, e.g. the substrate backside) you choose in setupThermal. The side faces "
+                 f"of the fixed temperature, e.g. the substrate backside) you choose in {tool}. The side faces "
                  "of the model are adiabatic.")
         rows = []
         if tsimcfg is not None:
@@ -1152,7 +1197,7 @@ class EMPanel(pya.QWidget):
                 tsimcfg = None
         if tsimcfg is None:
             where = f" (layer {outline_layer})" if outline_layer else ""
-            self.boundary_step.set(OK, f"chosen in setupThermal; the export adds the region outline{where} as a "
+            self.boundary_step.set(OK, f"chosen in {tool}; the export adds the region outline{where} as a "
                                    "placeholder")
             self.boundary_detail.setText(about)
             return
@@ -1166,10 +1211,10 @@ class EMPanel(pya.QWidget):
                          f"{format(temp, 'g') if isinstance(temp, (int, float)) else '?'} K")
         open_target = any(not t.get("target_layername") for t in rows)
         if not rows:
-            self.boundary_step.set(WARN, "none in the last export: add one in setupThermal", tsimcfg)
+            self.boundary_step.set(WARN, f"none in the last export: add one in {tool}", tsimcfg)
         else:
             self.boundary_step.set(WARN if open_target else OK, "; ".join(parts) +
-                                   (": choose the target layer in setupThermal" if open_target else ""), tsimcfg)
+                                   (f": choose the target layer in {tool}" if open_target else ""), tsimcfg)
         self.boundary_detail.setText(f"From {tsimcfg}\n{about}")
 
     def _sources_selected(self):
@@ -1258,6 +1303,10 @@ class EMPanel(pya.QWidget):
         if ports:
             actions.append((menu.addAction("Settings..."), lambda: self._edit(ports)))
             actions.append((menu.addAction("Delete"), lambda: self._delete(ports)))
+            removed = [port for port in ports if port.layer in self.shown and self.shown[port.layer].values is None
+                       and is_complete(port)]
+            if removed:
+                actions.append((menu.addAction("Use in the Model Again"), lambda: self._use_again(removed)))
         if len(ports) == 1 and len(chosen) == 1:
             # the port number: a port is the shapes on layer 200 + its number
             view, cv = self._view()
@@ -1312,6 +1361,13 @@ class EMPanel(pya.QWidget):
         if view is None or not ports:
             return
         gui.edit_ports(view, cv, [(shape, trans) for port in ports for shape, trans, _ in port.items])
+        self.refresh()
+
+    def _use_again(self, ports):
+        view, cv = self._view()
+        if view is None:
+            return
+        gui.use_ports_again(view, cv, ports)
         self.refresh()
 
     def _renumber(self, port, target):

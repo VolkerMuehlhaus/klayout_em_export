@@ -178,6 +178,7 @@ for suffix in ("_portmap.json", ".simcfg"):
     b = json.load(open(out("cascode_direct_em" + suffix)))
     for d in (a, b):
         d.get("saved_values", {}).pop("GdsFile", None)     # the file names differ
+        d.pop("time", None)
     check(a == b, f"CLI export == export_em: {suffix}")
 
 # thermal export through the CLI: one heat source per device, from the PDK's heat shapes

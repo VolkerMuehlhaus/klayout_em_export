@@ -249,11 +249,31 @@ def _update_json(path, update):
     return data
 
 
-def export_pieces(layout, cell, stackup, gds_path, technology, seeds=(), layout_file=None):
+def shown_piece_ports(layout, cell, stackup, ports, gds_path):
+    """pipeline.shown_ports for a split region: each port as in the settings file of its piece. The ports at the cuts are
+    always those of the layout."""
+    from .pipeline import shown_ports
+    shown, files = {}, []
+    pieces, cuts, _ = split_state(layout, cell)
+    folder = os.path.splitext(gds_path)[0] + "_pieces"
+    for piece in pieces if os.path.isdir(folder) else ():
+        if piece.name is None:
+            continue
+        mine = {layer: ports[layer] for layer, port in piece_ports(layout, cell, stackup, piece, cuts).items()
+                if layer in ports and layer not in shown and _port_cut(port, cuts) is None}
+        found, read = shown_ports(layout, cell, mine, os.path.join(folder, piece.name + ".gds"))
+        shown.update(found)
+        files += read
+    return shown, files
+
+
+def export_pieces(layout, cell, stackup, gds_path, technology, seeds=(), layout_file=None, changed_ports=None):
     """Export All: the whole region (outer ports) to gds_path, and every piece into <export>_pieces/. Returns a dict:
     whole (export_em result), pieces ({name: export_em result}), set (the "pieces" section written into the
-    .simcfg), problems (texts; nothing is written when there are any), warnings."""
-    from .pipeline import export_em
+    .simcfg), problems (texts; nothing is written when there are any), warnings, port_changes (as of export_em, for the
+    whole region and the pieces). changed_ports: as for export_em; the ports at the cuts are always those of the layout."""
+    from .pipeline import KEEP, export_em
+    changed_ports = changed_ports or KEEP
     pieces, cuts, problems = split_state(layout, cell)
     problems = list(problems)
     if len(pieces) < 2:
@@ -269,7 +289,7 @@ def export_pieces(layout, cell, stackup, gds_path, technology, seeds=(), layout_
     whole_box = union_box(pieces).to_dtype(layout.dbu)
     outer = outer_ports(layout, cell, stackup, pieces, cuts)
     whole = export_em(layout, cell, stackup, gds_path, technology, box=whole_box, seeds=seeds,
-                      layout_file=layout_file, ports=outer, pieces=pieces)
+                      layout_file=layout_file, ports=outer, changed_ports=changed_ports)
     with open(whole["simcfg"]) as f:
         main_values = json.load(f).get("saved_values", {})
     frequency = {k: main_values[k] for k in FREQUENCY_KEYS if k in main_values}
@@ -280,7 +300,8 @@ def export_pieces(layout, cell, stackup, gds_path, technology, seeds=(), layout_
         ports = piece_ports(layout, cell, stackup, piece, cuts)
         path = os.path.join(folder, piece.name + ".gds")
         r = export_em(layout, cell, stackup, path, technology, box=piece.dbox(layout.dbu), seeds=seeds,
-                      layout_file=layout_file, ports=ports)
+                      layout_file=layout_file, ports=ports, changed_ports=changed_ports,
+                      cut_ports=[layer for layer, port in ports.items() if _port_cut(port, cuts) is not None])
         results[piece.name] = r
         numbers = {row["layout_layer"]: row["port"] for row in _portmap(r["portmap"])["ports"]}
         for layer, number in numbers.items():
@@ -340,8 +361,10 @@ def export_pieces(layout, cell, stackup, gds_path, technology, seeds=(), layout_
     _update_json(full, update_full)
     section["full"] = f"{folder_name}/full.simcfg"
     _update_json(whole["simcfg"], lambda data: data.__setitem__("pieces", section))
+    changes = {key: whole["port_changes"][key] + [f"{name}, {text}" for name, r in results.items()
+                                                  for text in r["port_changes"][key]] for key in ("kept", "lost")}
     return {"whole": whole, "pieces": results, "set": section, "problems": [], "warnings": warnings,
-            "folder": folder}
+            "folder": folder, "port_changes": changes}
 
 
 def _portmap(path):

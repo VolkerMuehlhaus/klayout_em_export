@@ -115,9 +115,7 @@ These crash KLayout without a Python error, or behave differently in the GUI:
 
 The reasons are in ARCHITECTURE.md section 7. Do not change these without asking the user:
 
-- Port settings format (property 200) and the property keys 200 to 205: saved layouts depend on them.
-- The entries of an export (`gds_entries.py`, keys 206, 209, 210; 207 and 208 are planned for heat sources): other
-  programs read them. No region box in the GDS of a piece (ARCHITECTURE.md section 5).
+- Port settings format (property 200) and the property keys 200, 201, 202: saved layouts depend on them.
 - Port layers 201..299 minus the stackup's own layers; exported ports numbered 1..N without gaps.
 - Via port direction chosen at the export so every signal metal is on the same end; the port map fields
   (`direction`, `net`, `signal_layer`, `device`, `terminal`) that `tools/spice_wrapper.py` reads.
@@ -125,6 +123,8 @@ The reasons are in ARCHITECTURE.md section 7. Do not change these without asking
 - Wrapper: devices wired directly to the EM pins, 1 mH ties per net, DC blocks only without a 0 Hz point.
 - Resistors replaced by default.
 - The `.simcfg` is setupEM's format: re-export must keep setupEM's own settings.
+- The `.simcfg` holds the model: an export never overwrites a port that the designer changed there, and doesn't ask
+  (`port_changes.py`). The port table and the port dialog show the ports of the `.simcfg`. No message boxes about it.
 
 If you change the port map or `.simcfg` content, check setupEM and `tools/spice_wrapper.py` together, and the
 cascode test (`tests/run_cascode_export.py`, `tests/simulators/`).

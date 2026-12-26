@@ -20,24 +20,36 @@
 
 ### New
 
+**Open an export in setupSim.**  
+**Open in** in the export dialog now offers setupEM or setupSim, the program of
+[gds2sim](https://github.com/VolkerMuehlhaus/gds2sim), and for a thermal export setupThermal or setupSim. The next export
+proposes your last choice, separately for EM and thermal. If the plug-in doesn't find setupSim, it asks once where it is.
+
+**Your port changes in setupEM and setupSim stay when you export again.**  
+Until now, a new export replaced the ports in the `.simcfg` with those of the layout, and a port that you had turned,
+removed or given another impedance in setupEM was back without a word. Now the settings file holds your model, for the
+ports as for the frequencies and the mesh:
+
+- New ports in the layout are added, deleted ones are removed.
+- What you changed in setupEM or setupSim stays, unless you change it in KLayout after that.
+- The port table and the port settings in KLayout show the same values as setupEM. A port that you removed there is grey;
+  right-click > **Use in the Model Again** brings it back.
+
+Save your changes there before you export. It also works for models that you exported with an older version.
+
 **A new export also updates your other models of the same layout.**  
 You can keep several settings files for one exported layout, for example `coil_em.simcfg` and `coil_fine.simcfg` with a
 finer mesh. Until now, a new export wrote the new ports only into `coil_em.simcfg`. Now the other files in the folder get
-them too, with the stackup, cell and port walls. Their own settings stay: frequencies, mesh, simulator, and a stackup
-that you chose for that file. The thermal export does the same: the heat sources follow their devices, and each file
-keeps its own powers and fixed temperatures.
+them too, with the stackup, cell and port walls. Their own settings stay: frequencies, mesh, simulator, port changes, and
+a stackup that you chose for that file. The thermal export does the same: the heat sources follow their devices, and each
+file keeps its own powers and fixed temperatures.
 
-A file whose ports you changed, also their impedance, is left as it is. A message names it if the export changed the
-ports. After an update, press Create Model in setupEM again: the model script still has the old ports.
-
-**The exported GDS describes the model by itself.**  
-The export now also writes the number of each port, the exported area (a box on layer 800/0), the sides with port walls
-and the name of the stackup into the GDS. A program can then find all of this in the GDS alone. Nothing changes in your
-work with setupEM: it reads the `.simcfg` as before, and the metal, the ports and the `.simcfg` are the same. If you open
-an exported layout in KLayout, the panel now shows its region.
+After an update, press Create Model again: the model script still has the old ports.
 
 ### Changed
 
+- No message box about old model scripts any more after an export. setupEM and setupSim take the new ports when they open
+  the export, so press Create Model there. Only a script that you wrote yourself is named, in the status line.
 - gds2palace 0.17.0 ships its stackups for IHP's default chip height of 300 µm, and two of them have new names:
   `SG13CMOS5L_300um.xml` (was `SG13CMOS5L_200um.xml`) and `IntM4TM2_FEM_300um.xml` (was `IntM4TM2_FEM_250um.xml`). If
   your layout uses one of the old files, choose the new one with **EM > Stackup...**. For SG13G2, the 200 µm files stay

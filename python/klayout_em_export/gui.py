@@ -3,6 +3,7 @@
 One stackup per layout, chosen once (menu, port dialog or export dialog) and used by every step. It is stored in the
 layout's meta info, so it is saved with the layout, and as the default for new layouts.
 """
+import copy
 import html
 import json
 import os
@@ -14,10 +15,11 @@ import pya
 from .export import PORT_LAYERS, marker_box
 from .locate import create_layers, drawn_metals, metals_at, via_layers
 from .pipeline import EM_REGION, META_GROUND, META_OUTPUT, META_STACKUP, export_checks, export_em
-from .ports import DIRECTIONS, PROP_KEY, PortSettings, check_ports, collect_ports, ports_of, settings_of
+from .ports import DIRECTIONS, PROP_KEY, SET_KEY, PortSettings, check_ports, collect_ports, ports_of, settings_of
 from .selection import Selection
-from . import layernames
-from .simcfg import describe_variants, em_export_purposes, left_message, own_setup_files
+from . import layernames, pipeline
+from .port_changes import describe_port_changes, is_via
+from .simcfg import describe_variants, em_export_purposes, own_setup_files
 from .layers import polygon_at, region as layer_region
 from .stackup import Stackup, key_text
 from .thermal import (describe_footprints, describe_markers, export_thermal, footprint_summary, heat_sources,
@@ -774,35 +776,51 @@ def set_region_box(view, cv, dbox, add=False):
     return True
 
 
-# ---------- setupEM / EMStudio ----------
+# ---------- setupEM / setupSim / EMStudio ----------
 
-# The programs that open the exported .simcfg. EMStudio imports it as a Palace or OpenEMS model (it asks which;
+# The programs that open the exported .simcfg and .tsimcfg. setupSim opens both. EMStudio imports it as a Palace or OpenEMS model (it asks which;
 # File > Import setupEM Config, from IHP-GmbH/EMStudio PR #53, not merged);
 # when <name>.py exists next to it, EMStudio updates only that model's ports, layout file, stackup, cell and purpose.
 # EMSTUDIO = False hides EMStudio from the user (export dialog, menu, panel; a remembered choice gives setupEM)
 # until EMStudio has the import; the code stays, so True brings it back.
 EMSTUDIO = False
-ALL_TOOLS = ("setupEM", "EMStudio")
-TOOLS = ALL_TOOLS if EMSTUDIO else ("setupEM",)
-THERMAL_TOOL = "setupThermal"       # opens the thermal export's .tsimcfg (setupThermal -simcfg <file>)
+ALL_TOOLS = ("setupEM", "setupSim", "EMStudio")
+TOOLS = tuple(tool for tool in ALL_TOOLS if EMSTUDIO or tool != "EMStudio")
+THERMAL_TOOLS = ("setupThermal", "setupSim")
 META_THERMAL_OUTPUT = "klayout_em_export.thermal_output"
 META_LVSDB = "klayout_em_export.lvsdb"     # the LVS database for the thermal export's instance names
 META_THERMAL_RESISTORS = "klayout_em_export.thermal_resistors"     # "no": the thermal export leaves the resistors out
 _TOOL_HINT = {"setupEM": "e.g. <venv>\\Scripts\\setupEM.exe or <venv>/bin/setupEM",
               "setupThermal": "e.g. <venv>\\Scripts\\setupThermal.exe or <venv>/bin/setupThermal",
+              "setupSim": "e.g. <venv>\\Scripts\\setupSim.exe or <venv>/bin/setupSim",
               "EMStudio": "e.g. C:\\Program Files\\EMStudio\\EMStudio.exe or <EMStudio folder>/EMStudio"}
 
 
-def open_with(settings=None):
-    """The program that opens exports: 'setupEM' (default) or 'EMStudio', as last chosen in the export dialog;
-    setupEM while EMStudio is hidden (EMSTUDIO)."""
-    tool = (settings if settings is not None else _load_settings()).get("open_with", "setupEM")
-    return tool if tool in TOOLS else "setupEM"
+def open_with(settings=None, thermal=False):
+    """The program that opens exports, as last chosen in the export dialog; EM and thermal exports each have their own
+    choice. Without one, and for a program that is not offered (EMStudio while EMSTUDIO is False): setupEM, setupThermal."""
+    key, tools = ("open_with_thermal", THERMAL_TOOLS) if thermal else ("open_with", TOOLS)
+    tool = (settings if settings is not None else _load_settings()).get(key)
+    return tool if tool in tools else tools[0]
+
+
+def _open_row(tools, checked, tool):
+    """(check box, list of programs) of an export dialog: open the export, and in which program"""
+    box = pya.QCheckBox("Open in")
+    box.setChecked(checked)
+    programs = pya.QComboBox()
+    programs.addItems(list(tools))
+    programs.setCurrentIndex(tools.index(tool))
+    programs.setToolTip("Remembered for the next export, separately for EM and thermal exports" +
+                        (".\nEMStudio imports the .simcfg as a Palace or OpenEMS model (it asks which); when <name>.py exists "
+                         "next to it, only that model's ports, layout file, stackup, cell and purpose are updated"
+                         if "EMStudio" in tools else ""))
+    return box, programs
 
 
 def launch_command(tool, exe, simcfg_path):
-    """Command line that opens simcfg_path in tool (setupEM: -simcfg <file>, EMStudio: the file itself)."""
-    return [exe, "-simcfg", simcfg_path] if tool in ("setupEM", THERMAL_TOOL) else [exe, simcfg_path]
+    """Command line that opens simcfg_path in tool (EMStudio: the file itself, the others: -simcfg <file>)."""
+    return [exe, simcfg_path] if tool == "EMStudio" else [exe, "-simcfg", simcfg_path]
 
 
 def _program(tool, settings):
@@ -856,7 +874,7 @@ def quick_exit_text(tool, returncode):
     """The message for a program that ended at once (returncode from poll(): None while it runs), else None."""
     if returncode is None or returncode == 0:
         return None
-    return f"{tool} ended at once (exit code {returncode}): this {tool} cannot open a .simcfg"
+    return f"{tool} ended at once (exit code {returncode}): this {tool} cannot open the export"
 
 
 def last_simcfg(layout):
@@ -874,8 +892,8 @@ def last_tsimcfg(layout):
     return path if path and os.path.isfile(path) else None
 
 
-def open_last_thermal_export():
-    """Open the last thermal export of the current layout in setupThermal, without exporting again."""
+def open_last_thermal_export(tool=None):
+    """Open the last thermal export of the current layout in tool (default: open_with()), without exporting again."""
     view, cv = _current()
     if view is None:
         return
@@ -884,8 +902,9 @@ def open_last_thermal_export():
         pya.MessageBox.warning("EM Export", "This layout has no thermal export yet (or its .tsimcfg is gone). "
                                "Use Export for Thermal first.", pya.MessageBox.Ok)
         return
-    open_simcfg(path, THERMAL_TOOL)
-    _status(f"{THERMAL_TOOL}: {path}", 10)
+    tool = tool or open_with(thermal=True)
+    open_simcfg(path, tool)
+    _status(f"{tool}: {path}", 10)
 
 
 def thermal_resistors(layout):
@@ -899,7 +918,7 @@ def set_thermal_resistors(layout, on):
                          "thermal export: heat sources for the resistors")
 
 
-THERMAL_RESISTORS_TIP = ("resistors get a heat source like the transistors. Off: none, and their polysilicon is not drawn, for a chip whose resistors carry little power: a smaller model that is built faster. They are then not in setupThermal's tables. Check their power first: load and emitter resistors can carry a large share")
+THERMAL_RESISTORS_TIP = ("resistors get a heat source like the transistors. Off: none, and their polysilicon is not drawn, for a chip whose resistors carry little power: a smaller model that is built faster. They are then not in the thermal model's tables. Check their power first: load and emitter resistors can carry a large share")
 _resistors_action = None    # the menu's check mark, see sync_thermal_resistors
 
 
@@ -1004,7 +1023,7 @@ def _stackup_row(dialog, form, on_change, title="Stackup"):
 
 
 class ExportDialog(pya.QDialog):
-    """Everything about one export in one window: region, stackup, output file, layers, ports, setupEM.
+    """Everything about one export in one window: region, stackup, output file, layers, ports, the program to open.
     With a selection, the region is either its bounding box (cut at the box) or the selected shapes only."""
 
     def __init__(self, cv, box, source, selection=None):
@@ -1034,8 +1053,8 @@ class ExportDialog(pya.QDialog):
         add_form_row(self, form, "<b>Region</b>", self.region)
         self.stackup_label = _stackup_row(self, form, self._change_stackup, "<b>Stackup</b>")
         self.datatypes = pya.QLabel()
-        self.datatypes.setToolTip("The GDS datatypes (purposes) the export keeps: those of setupEM's file for this "
-                                  "export and of your own setupEM / setupThermal files for this layout")
+        self.datatypes.setToolTip("The GDS datatypes (purposes) the export keeps: those of the settings file of "
+                                  "this export and of your own settings files (.simcfg, .tsimcfg) for this layout")
         add_form_row(self, form, "<b>Datatypes</b>", self.datatypes)
         self.output = pya.QLineEdit(self._default_output(cv))
         self.output.setToolTip(f"The .simcfg (for {' and '.join(TOOLS)}) and the port map are written next to it, "
@@ -1056,15 +1075,7 @@ class ExportDialog(pya.QDialog):
         line.setFrameShadow(pya.QFrame.Sunken)
         add_form_row(self, form, line)
         settings = _load_settings()
-        self.open_after = pya.QCheckBox("Open in" if len(TOOLS) > 1 else f"Open in {TOOLS[0]}")
-        self.open_after.setChecked(settings.get("open_setupem", True))
-        self.open_tool = pya.QComboBox()
-        self.open_tool.addItems(list(TOOLS))
-        self.open_tool.setCurrentIndex(TOOLS.index(open_with(settings)))
-        self.open_tool.setVisible(len(TOOLS) > 1)       # one program: the check box names it
-        self.open_tool.setToolTip("EMStudio imports the .simcfg as a Palace or OpenEMS model (it asks which); when "
-                                  "<name>.py exists next to it, only that model's ports, layout file, stackup, cell "
-                                  "and purpose are updated")
+        self.open_after, self.open_tool = _open_row(TOOLS, settings.get("open_setupem", True), open_with(settings))
         buttons = pya.QDialogButtonBox(self)
         self.export_button = buttons.addButton("Export", pya.QDialogButtonBox.AcceptRole)
         buttons.addButton(pya.QDialogButtonBox.Cancel)
@@ -1198,9 +1209,9 @@ def export_region():
     if selection is None and is_split(layout, cell):
         _export_pieces(view, cv, dialog, gds_path)
         return
+    selected = dialog.completed if dialog.shapes_only() else None
     result = export_em(layout, cell, dialog.stackup, gds_path, layout_technology(layout)[0], box=box,
-                       selection=dialog.completed if dialog.shapes_only() else None, seeds=ground_seeds(layout),
-                       layout_file=cv.filename() or None)
+                       selection=selected, seeds=ground_seeds(layout), layout_file=cv.filename() or None)
     simcfg_path, port_list, kept = result["simcfg"], result["port_list"], result["kept_settings"]
     set_layout_value(layout, META_OUTPUT, gds_path, "EM export output file")
     settings = _load_settings()
@@ -1212,9 +1223,9 @@ def export_region():
     _save_settings(settings)
     _status(f"Exported {gds_path} and {os.path.basename(simcfg_path)} ({len(port_list)} of {result['ports']} port(s) "
             "in the .simcfg" + ("; port walls " + ", ".join(result["port_walls"]) if result["port_walls"] else "") +
-            ("; setupEM's other settings kept" if kept else "") + ")" + describe_variants(result["variants"]) +
-            "".join(f"; {note}" for note in result["notes"]), 10)
-    _warn_stale_scripts(gds_path, simcfg_path, port_list, tool if open_after else None, result["variants"])
+            ("; the other settings kept" if kept else "") + ")" + describe_port_changes(result["port_changes"]) +
+            describe_variants(result["variants"]) +
+            describe_old_scripts(gds_path, simcfg_path, port_list, result["variants"]), 10)
     if open_after:
         open_simcfg(simcfg_path, tool)
 
@@ -1240,8 +1251,8 @@ def _export_pieces(view, cv, dialog, gds_path):
     names = ", ".join(p["name"] for p in result["set"]["pieces"])
     _status(f"Exported {len(result['set']['pieces'])} pieces ({names}) into {os.path.basename(result['folder'])}, "
             f"and the whole region {os.path.basename(gds_path)} ({len(result['set']['external'])} ports of the "
-            "joined result)" + describe_variants(whole["variants"]) +
-            "".join(f"; {note}" for note in whole["notes"]), 10)
+            "joined result)" + describe_port_changes(result["port_changes"]) + describe_variants(whole["variants"]) +
+            describe_old_scripts(gds_path, whole["simcfg"], whole["port_list"], whole["variants"]), 10)
     if result["warnings"]:
         pya.MessageBox.info("EM Export", "Exported. Please check:\n\n- " + "\n- ".join(result["warnings"]),
                             pya.MessageBox.Ok)
@@ -1256,7 +1267,6 @@ def _export_pieces(view, cv, dialog, gds_path):
                 shutil.rmtree(path, ignore_errors=True)
             elif os.path.isfile(path):
                 os.remove(path)
-    _warn_stale_scripts(gds_path, whole["simcfg"], whole["port_list"], tool if open_after else None, whole["variants"])
     if open_after:
         open_simcfg(whole["simcfg"], tool)
 
@@ -1329,7 +1339,7 @@ def import_pieces():
 
 
 class ThermalExportDialog(pya.QDialog):
-    """The thermal export (thermal.py): region, stackup, output file, the heat sources, setupThermal."""
+    """The thermal export (thermal.py): region, stackup, output file, the heat sources, the program to open."""
 
     def __init__(self, cv, box, source):
         super().__init__(pya.Application.instance().main_window())
@@ -1345,7 +1355,7 @@ class ThermalExportDialog(pya.QDialog):
         add_form_row(self, form, "<b>Region</b>", self.region)
         self.stackup_label = _stackup_row(self, form, self._change_stackup, "<b>Stackup</b>")
         self.output = pya.QLineEdit(self._default_output(cv))
-        self.output.setToolTip("The .tsimcfg (for setupThermal) and the thermal map are written next to it, "
+        self.output.setToolTip(f"The .tsimcfg (for {' and '.join(THERMAL_TOOLS)}) and the thermal map are written next to it, "
                                "with the same name")
         browse = pya.QPushButton("Browse...")
         browse.clicked += self._browse
@@ -1374,8 +1384,9 @@ class ThermalExportDialog(pya.QDialog):
         line.setFrameShape(pya.QFrame.HLine)
         line.setFrameShadow(pya.QFrame.Sunken)
         add_form_row(self, form, line)
-        self.open_after = pya.QCheckBox(f"Open in {THERMAL_TOOL}")
-        self.open_after.setChecked(_load_settings().get("open_setupthermal", True))
+        settings = _load_settings()
+        self.open_after, self.open_tool = _open_row(THERMAL_TOOLS, settings.get("open_setupthermal", True),
+                                                    open_with(settings, thermal=True))
         buttons = pya.QDialogButtonBox(self)
         self.export_button = buttons.addButton("Export", pya.QDialogButtonBox.AcceptRole)
         buttons.addButton(pya.QDialogButtonBox.Cancel)
@@ -1383,6 +1394,7 @@ class ThermalExportDialog(pya.QDialog):
         buttons.rejected += self.reject
         row = pya.QHBoxLayout()
         row.addWidget(self.open_after)
+        row.addWidget(self.open_tool)
         row.addStretch(1)
         row.addWidget(buttons)
         add_form_row(self, form, row)
@@ -1480,8 +1492,8 @@ class ThermalExportDialog(pya.QDialog):
         if not thermal_resistors(self.em_layout):
             parts.append("resistors left out")
         tips = [f"One per device, in the z range of {target_names(sources, target or 'its heat target layer')}; "
-                "power 0 W until set in "
-                "setupThermal."]
+                "power 0 W until set "
+                "after the export (Load powers...)."]
         if fallback:
             tips.append("Without heat area, the bounding box is used (a lower peak temperature): " + ", ".join(fallback))
         from_rule = [s.device.id for s in sources if s.how == "rule"]
@@ -1496,12 +1508,12 @@ class ThermalExportDialog(pya.QDialog):
         if kinds:
             tips.append("Your own markers stay on their layers: " + describe_markers(kinds, origin))
         self.sources.setText(_marked(WARN if fallback or cut or unset or not parts else OK,
-                                     ", ".join(parts) or "none: add them in setupThermal"))
+                                     ", ".join(parts) or "none: add them after the export"))
         self.sources.setToolTip("\n".join(tips))
         self.boundaries.setText(_marked(OK, f"{len(own_boundaries)} from your layout" if own_boundaries else
-                                        "set in setupThermal"))
+                                        "set after the export"))
         self.boundaries.setToolTip("Without a boundary, the export adds a placeholder on the region outline; choose "
-                                   "its target layer in setupThermal.")
+                                   "its target layer after the export.")
         self.left_out.setText(_marked(OK, _count(len(left_out), "layer") + " not in the stackup" if left_out else "none"))
         self.left_out.setToolTip(", ".join(f"{l}/{d}" for l, d in left_out) +
                                  " (many here can mean the wrong stackup)" if left_out else "")
@@ -1555,36 +1567,23 @@ def export_thermal_region():
             lines.append("Several LVS devices with different names (none used): " + "; ".join(lvs["conflicts"]))
         pya.MessageBox.warning("EM Export", "\n\n".join(lines), pya.MessageBox.Ok)
     settings = _load_settings()
+    tool = THERMAL_TOOLS[dialog.open_tool.currentIndex]
     settings["open_setupthermal"] = dialog.open_after.isChecked()
+    settings["open_with_thermal"] = tool
     _save_settings(settings)
     _status(f"Exported {gds_path} and {os.path.basename(result['tsimcfg'])} ({result['sources']} heat source(s)" +
             (f", {lvs['named']} named from LVS" if lvs else "") +
-            ("; setupThermal's other settings kept" if result["kept_settings"] else "") + ")" +
+            ("; the other settings kept" if result["kept_settings"] else "") + ")" +
             describe_variants(result["variants"]), 10)
-    if result["variants"]["left"]:
-        pya.MessageBox.warning("EM Export", left_message(result["variants"], os.path.basename(result["tsimcfg"]),
-                                                         "setupThermal", "heat sources"), pya.MessageBox.Ok)
     if dialog.open_after.isChecked():
-        open_simcfg(result["tsimcfg"], THERMAL_TOOL)
+        open_simcfg(result["tsimcfg"], tool)
 
 
-def updated_on_open(stale, simcfg_path, tool):
-    """The stale scripts (stale_scripts) left to warn about when simcfg_path is opened in tool right after the
-    export: EMStudio updates <name>.py next to the .simcfg on import (ports, layout file, stackup, cell, purpose),
-    so that one is not stale for long. tool None: nothing is opened."""
-    if tool != "EMStudio":
-        return stale
-    model = os.path.normcase(os.path.abspath(os.path.splitext(simcfg_path)[0] + ".py"))
-    return [(path, diff) for path, diff in stale if os.path.normcase(os.path.abspath(path)) != model]
-
-
-def _warn_stale_scripts(gds_path, simcfg_path, port_list, opened_in=None, variants=None):
-    """Warn about model scripts that read the exported GDS but still have other ports (made before a re-export), and
-    about the settings files that were not updated. opened_in: the program the export opens right now (see
-    updated_on_open). variants: the export's result for the other settings files (simcfg.update_variants)."""
-    from .modelcheck import linked_scripts, stale_message, stale_scripts, variant_scripts
-    variants = variants or {"updated": [], "left": []}
-    left = left_message(variants, os.path.basename(simcfg_path))
+def describe_old_scripts(gds_path, simcfg_path, port_list, variants):
+    """For the status line after an export: '; old ports: my_line.py', '' if there are none. Only the scripts that no
+    program updates, e.g. a script written by hand. For the others, setupEM and setupSim take care when they open the
+    settings file, so the export asks and explains nothing."""
+    from .modelcheck import linked_scripts, old_scripts, variant_scripts
     folders = [os.path.dirname(os.path.abspath(gds_path))]
     data = {}
     try:
@@ -1595,24 +1594,9 @@ def _warn_stale_scripts(gds_path, simcfg_path, port_list, opened_in=None, varian
             folders.append(sim_path)
     except (OSError, ValueError, AttributeError):
         pass
-    stale = updated_on_open(stale_scripts(gds_path, port_list, folders), simcfg_path, opened_in)
-    if not stale:
-        if left:
-            pya.MessageBox.warning("EM Export", left, pya.MessageBox.Ok)
-        return
-    # short message; the port differences and the rest behind "Show Details..."
-    text, informative, details = stale_message(stale, linked_scripts(data, simcfg_path), EMSTUDIO,
-                                               variant_scripts(gds_path, variants["updated"]))
-    if left:
-        informative += "\n\n" + left
-    box = pya.QMessageBox(pya.Application.instance().main_window())
-    box.setWindowTitle("EM Export")
-    box.setIcon(pya.QMessageBox.Warning)
-    box.setText(text)
-    box.setInformativeText(informative)
-    box.setDetailedText(details)
-    box.setStandardButtons(pya.QMessageBox.Ok)
-    box.exec_()
+    handled = linked_scripts(data, simcfg_path) | set(variant_scripts(gds_path, variants["updated"]))
+    names = old_scripts(gds_path, port_list, folders, handled)
+    return "; old ports: " + ", ".join(names) if names else ""
 
 
 # ---------- ports ----------
@@ -1715,7 +1699,7 @@ class PortDialog(pya.QDialog):
         except ValueError:
             z0 = 50.0
         return PortSettings(self.direction.currentText, self.from_layer.currentText, self.to_layer.currentText,
-                            self.target.currentText, z0, 1.0 if self.excited.isChecked() else 0.0)
+                            self.target.currentText, z0, (self.current.voltage or 1.0) if self.excited.isChecked() else 0.0)
 
 
 def _selected_port_shapes(view, cv):
@@ -1731,8 +1715,43 @@ def _selected_port_shapes(view, cv):
     return shapes
 
 
+def shown_ports(layout, cell, ports, stackup=None):
+    """({port layer: pipeline.ShownPort}, [files that this was read from]): the ports ({layer: Port}) of the last export
+    with the values of its settings file (.simcfg), which holds the model. ({}, []) without an export."""
+    gds_path = native_path(layout_value(layout, META_OUTPUT) or "")
+    if not ports or not gds_path or not os.path.isabs(gds_path):
+        return {}, []
+    from .regions import is_split
+    if is_split(layout, cell):
+        from .pieces import shown_piece_ports
+        return shown_piece_ports(layout, cell, stackup, ports, gds_path)
+    return pipeline.shown_ports(layout, cell, ports, gds_path)
+
+
+def _shown_at(layout, cell):
+    """shown_ports of all ports of cell"""
+    path = stackup_path(layout)
+    stackup = read_stackup(path)[0] if path else None
+    return shown_ports(layout, cell, collect_ports(layout, cell, stackup=stackup), stackup)[0]
+
+
+def use_ports_again(view, cv, ports):
+    """Ports that were removed in the model come back with the next export. ports: [Port]"""
+    shown = _shown_at(cv.layout(), cv.cell)
+    backup_original(cv.layout())
+    view.transaction("Use ports in the model again")
+    try:
+        for port in ports:
+            for shape, _, _ in port.items if port.layer in shown else ():
+                shape.set_property(SET_KEY, shown[port.layer].mark)
+    finally:
+        view.commit()
+
+
 def edit_ports(view, cv, shapes, current=None):
-    """Open the port dialog for [(shape, trans)] and store the result on the shapes. Returns True if applied."""
+    """Open the port dialog for [(shape, trans)] and store the result on the shapes. Returns True if applied. current: the
+    settings of a new port. Without it, the dialog shows the ports as they are in the model (shown_ports), and what is set
+    here goes into the model with the next export."""
     layout, cell = cv.layout(), cv.cell
     if not stackup_path(layout) and not ask_stackup(layout):
         return False
@@ -1745,7 +1764,9 @@ def edit_ports(view, cv, shapes, current=None):
         return common or []
 
     settings = _load_settings()
-    current = current or settings_of(shapes[0][0])
+    layers = [layout.get_info(shape.layer).layer for shape, _ in shapes]
+    shown = _shown_at(layout, cell) if current is None else {}
+    current = current or (shown[layers[0]].settings if layers[0] in shown else None) or settings_of(shapes[0][0])
     if current is None:     # the last port's direction, Z0 and excitation; its layers belong to another place
         last = PortSettings.decode(settings.get("last_port")) or PortSettings()
         current = PortSettings(last.direction, z0=last.z0, voltage=last.voltage)
@@ -1756,8 +1777,14 @@ def edit_ports(view, cv, shapes, current=None):
     backup_original(layout)
     view.transaction("Port settings")
     try:
-        for shape, _ in shapes:
-            shape.set_property(PROP_KEY, new.encode())
+        for (shape, _), layer in zip(shapes, layers):
+            here = copy.copy(new)
+            port = shown.get(layer)
+            if port is not None:
+                if port.values is not None and is_via(port.values) and new.is_via and new.direction == current.direction:
+                    here.direction = port.settings.direction    # not changed in the dialog: each port keeps its own
+                shape.set_property(SET_KEY, port.mark)
+            shape.set_property(PROP_KEY, here.encode())
     finally:
         view.commit()
     settings["last_port"] = new.encode()
@@ -1796,11 +1823,14 @@ def port_overview():
     if not ports:
         pya.MessageBox.info("EM Export", f"Cell {cv.cell.name} has no port shapes on layers 201..299.", pya.MessageBox.Ok)
         return
+    shown = shown_ports(cv.layout(), cv.cell, ports, stackup)[0]
     lines = [f"Ports in cell {cv.cell.name}:"]
     for layer in sorted(ports):
         port = ports[layer]
+        settings = shown[layer].settings if layer in shown else port.settings
         lines.append(f"  port {port.number:2d} (layer {layer}, {port.shapes} shape(s)): "
-                     + (str(port.settings) if port.settings else "no settings"))
+                     + (str(settings) if settings else shown[layer].changed if layer in shown and shown[layer].changed else
+                        "no settings"))
     if stackup is not None:
         problems = check_ports(ports, stackup)
         lines += ["", f"Checked against {os.path.basename(stackup.path)}:"] + (problems or ["all complete"])
@@ -1989,17 +2019,16 @@ def install_menu():
                    ("port_overview", "Port Overview", port_overview, "all ports of the cell, checked")]),
                None,
                ("export_region", "Export for EM...", export_region, None),
-               ("em_open", "Open Last Export", [
-                   ("open_setupem", "in setupEM", lambda: open_last_export("setupEM"), None),
-                   ("open_emstudio", "in EMStudio", lambda: open_last_export("EMStudio"), None)]) if EMSTUDIO else
-               ("open_setupem", "Open Last Export in setupEM", lambda: open_last_export("setupEM"), None),
+               *(("open_" + tool.lower(), f"Open Last Export in {tool}", lambda tool=tool: open_last_export(tool), None)
+                 for tool in TOOLS),
                ("create_circuit", "Create Circuit from EM Result...", _create_circuit,
                 "the EM result with the PDK devices put back, for your circuit simulator"),
                None,
                ("em_thermal", "Thermal", [
                    ("thermal_resistors", "Resistors as Heat Sources", toggle_thermal_resistors, THERMAL_RESISTORS_TIP),
                    ("export_thermal", "Export for Thermal...", export_thermal_region, None),
-                   ("open_setupthermal", "Open Last Export in setupThermal", open_last_thermal_export, None)]),
+                   *(("open_thermal_" + tool.lower(), f"Open Last Export in {tool}",
+                      lambda tool=tool: open_last_thermal_export(tool), None) for tool in THERMAL_TOOLS)]),
                None,
                ("check_updates", "Check for Updates...", check_for_updates,
                 "is a newer release of klayout_em_export out? Says how to update; installs nothing"))

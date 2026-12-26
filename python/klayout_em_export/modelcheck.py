@@ -4,7 +4,7 @@ match the export.
 A re-export writes the same GDS file again, and numbers the ports 1..N without gaps, so adding, removing or
 replacing one port can renumber others. A model script made before still reads that file, with its old port list:
 its port 3 may now sit on another layer, and the S-parameters no longer belong to the port map. This module finds
-such scripts so the export can warn. Scripts are read with ast (never run): a script is for the GDS if one of its
+such scripts, so that the export can name them in the status line. Scripts are read with ast (never run): a script is for the GDS if one of its
 string literals, taken relative to the script's folder, is that file; its ports are its simulation_port(...) calls
 with literal keyword arguments.
 
@@ -15,7 +15,10 @@ import ast
 import glob
 import json
 import os
+import re
 
+# the safety copy that setupEM and setupSim make of a script before they write it again: nobody works with it
+BACKUP = re.compile(r"_backup_\d{8}_\d{6}\.py$", re.IGNORECASE)
 KEYS = ("source_layernum", "direction", "from_layername", "to_layername", "target_layername")
 
 
@@ -36,9 +39,9 @@ def port_signature(entry):
     return tuple(_norm(k, entry.get(k)) for k in KEYS)
 
 
-def script_info(path, gds_path):
-    """{port number: signature} of a script that reads gds_path, None if the script is not for that GDS (or cannot
-    be parsed)."""
+def _port_calls(path, gds_path):
+    """[keyword arguments] of the simulation_port calls in a script that reads gds_path ("?" for a value that is not a
+    literal), None if the script is not for that GDS (or cannot be parsed)."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -55,7 +58,7 @@ def script_info(path, gds_path):
                     and _same_file(os.path.join(folder, n.value), gds_path) for n in ast.walk(tree))
     if not reads_gds:
         return None
-    ports = {}
+    calls = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -68,9 +71,29 @@ def script_info(path, gds_path):
                 args[keyword.arg] = ast.literal_eval(keyword.value)
             except ValueError:
                 args[keyword.arg] = "?"               # not a literal: compared as unknown
-        if isinstance(args.get("portnumber"), int):
-            ports[args["portnumber"]] = port_signature(args)
-    return ports
+        calls.append(args)
+    return calls
+
+
+def script_info(path, gds_path):
+    """{port number: signature} of a script that reads gds_path, None if the script is not for that GDS (or cannot
+    be parsed)."""
+    calls = _port_calls(path, gds_path)
+    return None if calls is None else {args["portnumber"]: port_signature(args) for args in calls
+                                       if isinstance(args.get("portnumber"), int)}
+
+
+def script_ports(path, gds_path):
+    """The ports of a script that reads gds_path, as in a .simcfg, with Z0 and voltage. None if they are not all written
+    out, as setupEM writes them (e.g. ports made in a loop), or there are none."""
+    ports = []
+    for args in _port_calls(path, gds_path) or []:
+        numbers = [args.get(key) for key in ("portnumber", "source_layernum", "port_Z0", "voltage")]
+        if "?" in args.values() or None in args or not isinstance(args.get("direction"), str) or \
+                not all(isinstance(value, (int, float)) for value in numbers):
+            return None
+        ports.append({key: args.get(key) for key in ("portnumber", "port_Z0", "voltage") + KEYS})
+    return ports or None
 
 
 def differences(script_ports, export_ports):
@@ -128,49 +151,16 @@ def variant_scripts(gds_path, names):
     return out
 
 
-def is_linked(script_path, linked):
-    return os.path.normcase(os.path.normpath(os.path.abspath(script_path))) in linked
-
-
-def stale_message(stale, linked, emstudio=False, variants=None):
-    """(text, informative text, details) of the warning about stale scripts ([(path, [differences])] from
-    stale_scripts), kept short; linked: linked_scripts of the export's .simcfg. What to do depends on the link:
-    setupEM updates a linked script when it opens the .simcfg, but opens the .simcfg as a new model when no script is
-    linked, so another script needs Edit *.py model in place. variants: {linked script: file name} of the other settings
-    files that the export updated (variant_scripts): such a script is made again from its own settings file."""
-    names = [os.path.basename(path) for path, _ in stale]
-    if len(stale) == 1:
-        text = f"The model script {names[0]} has other ports than this export ({len(stale[0][1])} differ)."
-    else:
-        text = f"{len(stale)} model scripts have other ports than this export: {', '.join(names)}."
-    yes = [os.path.basename(p) for p, _ in stale if is_linked(p, linked)]
-    own = {os.path.basename(p): variants[os.path.normcase(os.path.normpath(os.path.abspath(p)))] for p, _ in stale
-           if not is_linked(p, linked) and is_linked(p, variants or {})}
-    no = [os.path.basename(p) for p, _ in stale if not is_linked(p, linked) and not is_linked(p, variants or {})]
-    mixed = bool(yes) + bool(no) + bool(own) > 1
-    lines = []
-    if yes:
-        lines.append((f"{', '.join(yes)}: " if mixed else "") + "Open in setupEM takes the new ports into "
-                     f"{'it' if len(yes) == 1 else 'them'}; press Create Model before you simulate.")
-    for script, config in own.items():
-        lines.append(f"{script}: open {config}, which has the new ports, and press Create Model before you simulate.")
-    if no:
-        who = f"{', '.join(no)}: not" if mixed else ("It is not" if len(no) == 1 else "They are not")
-        lines.append(f"{who} linked to this export, so setupEM opens the "
-                     ".simcfg as a new model. To keep " + ("it" if len(no) == 1 else "one") + ": in setupEM, File > "
-                     "Edit *.py model in place, then Update from it (bar below the menu), then Create Model.")
-    details = [os.path.basename(path) + ":\n  " + "\n  ".join(diff) for path, diff in stale]
-    details.append("Run as they are, these scripts simulate the new layout with their old ports.\n\n"
-                   "If setupEM asks \"Continue with the script\" or \"Start from the config\": both take the new "
-                   "ports; the choice is only about the other settings (frequencies, mesh, ...)." +
-                   ("\n\nEMStudio: File > Import setupEM Config with the .simcfg; <name>.py next to it takes the new "
-                    "ports." if emstudio else ""))
-    return text, "\n\n".join(lines), "\n\n".join(details)
+def old_scripts(gds_path, port_list, folders, handled=()):
+    """File names of the scripts that still have other ports than the export and that no program updates: not those in
+    handled (linked_scripts, variant_scripts: Create Model writes them again)."""
+    return [os.path.basename(path) for path, _ in stale_scripts(gds_path, port_list, folders)
+            if os.path.normcase(os.path.normpath(os.path.abspath(path))) not in handled]
 
 
 def stale_scripts(gds_path, port_list, folders):
     """[(script path, [differences])] of the model scripts in folders that read gds_path and whose ports differ from
-    port_list (the export's .simcfg port entries)."""
+    port_list (the export's .simcfg port entries). Safety copies (BACKUP) are left out."""
     export_ports = {int(p["portnumber"]): port_signature(p) for p in port_list}
     seen, out = set(), []
     for folder in folders:
@@ -178,7 +168,7 @@ def stale_scripts(gds_path, port_list, folders):
             continue
         for path in sorted(glob.glob(os.path.join(folder, "*.py"))):
             key = os.path.normcase(os.path.abspath(path))
-            if key in seen:
+            if key in seen or BACKUP.search(path):
                 continue
             seen.add(key)
             ports = script_info(path, gds_path)

@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-12-26, plug-in version 0.9.1
+Document version: 2026-12-20, plug-in version 0.9.1
 
 ## Contents
 
@@ -611,13 +611,15 @@ When the panel shows green checks (or orange ones you have checked), press **Exp
   to it, with the same name.
 - **Ports**: how many, and whether they are complete. A warning sign marks ports that need attention; the grey
   lines below say which and why.
-- **Open in setupEM**: starts setupEM with the result. Whether to open it is remembered.
+- **Open in**: starts **setupEM** or **setupSim** with the result. setupSim is the program of
+  [gds2sim](https://github.com/VolkerMuehlhaus/gds2sim). Your choice is remembered for the next EM export; thermal exports
+  remember their own. If the plug-in doesn't find the program, it asks once where it is.
 
 Press **Export**. You get three files, e.g. for `cascode_em.gds`:
 
 | File | Content |
 | --- | --- |
-| `cascode_em.gds` | the flat layout: stackup layers, ports and the region box (800/0), devices removed below their pins |
+| `cascode_em.gds` | the flat layout: stackup layers and ports only, devices removed below their pins |
 | `cascode_em.simcfg` | setupEM's settings: layout, cell, stackup, ports |
 | `cascode_em_portmap.json` | which port is what: pad, or which terminal of which device, and each port's net |
 
@@ -631,21 +633,24 @@ Press **Export**. You get three files, e.g. for `cascode_em.gds`:
   signal metal on the same end. That is why port 15 (Metal2 below its ground on Metal5) comes out as `-Z` in setupEM.
 - **Exporting again** keeps everything you set in setupEM (frequencies, mesh, ...) and only updates layout, stackup
   and ports.
+- **Ports changed in setupEM:** you can turn or remove a port in setupEM, or change its impedance. Save it there: the
+  panel's port table shows the change, and the next export keeps it. If you change the same port in KLayout after that, the
+  newer value counts. A port that you removed in setupEM is grey in the table: right-click it, **Use in the Model Again**.
 - **Several models of one layout:** save a copy of the settings under another name in the same folder, e.g.
-  `cascode_fine.simcfg` with a finer mesh. Exporting again gives the new ports to all of them. A file whose ports you
-  changed yourself is left as it is, and the export tells you.
-- **Open in setupEM** in the panel (or EM > Open Last Export in setupEM) opens the last export again, without
-  exporting.
+  `cascode_fine.simcfg` with a finer mesh. Exporting again gives the new ports to all of them, and each keeps its own
+  changes.
+- **Open in setupEM** in the panel opens the last export again, without exporting. The button names the program that you
+  chose at the last export. The EM menu has an entry for each program.
 
 **What can go wrong:** you export again after a layout change, but run the old model script (`.py`) from setupEM.
 The script reads the new layout under the same file name, with its old port list. Port numbers can shift when a
 port is added or removed, so the old script's port 3 may now be another port, and the S-parameters no longer
 belong to the port map.
 
-The export checks the model scripts next to the layout (and in setupEM's output folder) and warns about each one
-whose ports differ. Then open the export in setupEM: it asks whether to **Continue with the script**. Choose that,
-and setupEM takes the ports, layout file, stackup and cell from the export and keeps your other settings
-(frequencies, mesh, ...) and any code you added to the script. Create Model writes the script.
+So open the export in setupEM or setupSim and press Create Model. It writes the script with the new ports and keeps your
+other settings (frequencies, mesh, ...). If setupEM asks whether to **Continue with the script**, choose that to keep code
+that you added to the script. A script that you wrote yourself is not updated: the status line of KLayout names it after the
+export.
 
 ## setupEM and the Palace run
 
@@ -1064,7 +1069,8 @@ devices, so that this does not matter.
 
 ### In setupThermal
 
-**Open in setupThermal** in the panel opens the export. Then:
+**Open in setupThermal** in the panel opens the export. You can also choose **setupSim** in the export dialog: it opens
+thermal exports too. Then:
 
 1. **Powers:** in the **Thermal Sources + Boundaries** tab, **Load powers...** reads a file from your circuit
    simulation, one line per device: instance name and power in W, separated by a comma, semicolon, tab or spaces.
@@ -1438,7 +1444,7 @@ Check both before the export.
 
 | Message | Meaning | What to do |
 | --- | --- | --- |
-| This layout has not been exported yet | Open in setupEM needs an export first | press Export for EM... |
+| This layout has not been exported yet | Open in setupEM or setupSim needs an export first | press Export for EM... |
 | no 0 Hz point in the .sNp | the EM result has no DC point | start the sweep at 0 Hz ([Frequencies: start at 0](#frequencies-start-at-0)) |
 | the port map has no signal layers (older export) | the export was made with an older plug-in | export again with the current plug-in |
 | snp2le not found | the chosen Python has no snp2le | choose the Python of the environment where snp2le is installed |
@@ -1469,8 +1475,7 @@ Check both before the export.
 
 ### Stored in the layout
 
-Saving the layout keeps its EM setup. The exported layout has the port settings and the replaced devices' data too, but
-not the meta info.
+Saving the layout keeps its EM setup. The export copies none of this into `<name>_em.gds`.
 
 | What | Where |
 | --- | --- |
@@ -1481,10 +1486,6 @@ not the meta info.
 | Piece of a cut port | GDS property 204 on ports made at a cut between two pieces |
 | Stackup, last export, ground marks | layout meta info `klayout_em_export.stackup`, `.output`, `.ground` |
 | Last thermal export, LVS database | layout meta info `klayout_em_export.thermal_output`, `.lvsdb` |
-
-**Only in the exported layout:** the export adds what belongs to the model, for programs that read the GDS without the
-`.simcfg`: the port numbers (GDS property 206 on the port shapes), and on the box on 800/0 the sides with port walls
-(209) and the stackup's name (210).
 
 **Your original file is kept.** The first time the plug-in changes a layout that has none of its data yet (you
 place a port, choose a stackup, mark ground, replace devices, ...), it copies the layout file as it is on disk to
@@ -1532,7 +1533,7 @@ A layout converted with **Fill Density Holes and Merge Metal** must not be passe
 | `<model>.sNp`, `<model>_dc.sNp` | gds2palace after Palace | S-parameters, without and with the 0 Hz point |
 | `..._<simulator>.cir` / `.inc` / `.scs` | Create Circuit | the circuit |
 | `..._le.cir` / `_le.inc` | Create Circuit (snp2le) | the EM model's equivalent circuit |
-| `~/.klayout_em_export.json` | the plug-in | remembered choices: stackup, where setupEM is, Create Circuit settings |
+| `~/.klayout_em_export.json` | the plug-in | remembered choices: stackup, the program that opens an export and where it is, Create Circuit settings |
 
 ### Limits
 

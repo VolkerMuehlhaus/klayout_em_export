@@ -91,6 +91,10 @@ summary; the arrow shows its details and buttons.
   - Columns: number and layer in the layout, the port, its number in the export (and the `.snp`; "outside" if it
     is not in the region), and its status: ok, its problems (incomplete, layers not drawn at the port, short
     circuit: both ends on one net), "proposed" or "cut without ground".
+  - After an export, the table shows the ports as they are in the settings file (`.simcfg`), so also what you changed in
+    setupEM or setupSim: save it there, and the table follows. The tooltip says what is different in the layout. A port
+    that you removed there is grey, "removed in the model"; right-click > **Use in the Model Again** brings it back with
+    the next export.
   - Click a row to highlight it in the layout (a marker, not a selection: a selected port would become the
     export region); double-click to edit a port or create a proposed one; right-click for Settings, Delete or
     Create, and for one port **Move Up** / **Move Down** (a swap with the neighbouring number) or **Set Number...**
@@ -109,7 +113,8 @@ summary; the arrow shows its details and buttons.
     ground metal reaching that side of the box on any metal, also the cut metal itself (a coplanar line); a via
     port needs ground on another metal at the cut.
   - Ports drawn with KLayout's own tools appear on **Refresh**.
-- **Export for EM...** and **Open in setupEM** (the last export of this layout, without exporting again).
+- **Export for EM...** and **Open in setupEM** (the last export of this layout, without exporting again; the button
+  names the program that you chose at the last export).
 
 The same steps are in the **EM** menu in the menu bar, in workflow order (the tools are in the toolbar too; a
 tool's how-to is its tooltip and, while it is active, the status bar):
@@ -121,8 +126,8 @@ tool's how-to is its tooltip and, while it is active, the status bar):
   Export...
 - **Ground** > Ground Tool, Mark Selected as Ground, Use Ports (Forget the Marks)
 - **Ports** > Port Tool, Port Settings..., Port Overview
-- **Export for EM...**; **Open Last Export in setupEM**; **Create Circuit from EM Result...**
-- **Thermal** > Export for Thermal..., Open Last Export in setupThermal
+- **Export for EM...**; **Open Last Export in setupEM** or **in setupSim**; **Create Circuit from EM Result...**
+- **Thermal** > Export for Thermal..., Open Last Export in setupThermal or in setupSim
 - **Check for Updates...** (also a button at the bottom of the panel): compares the installed version with the
   latest release (the GitHub release tag of VolkerMuehlhaus/klayout_em_export) and says how to update: Tools >
   Manage Packages, tab Update Packages, or for a development checkout (a `.git` folder in the package folder) git,
@@ -172,6 +177,8 @@ In detail:
      it at the port (a via port must not pass through a metal); without one below, the next metal above.
    - The settings are stored on the shape as GDS property 200, e.g. `port:dir=-Z;from=Metal3;to=TopMetal2;z0=50;v=1`,
      so they are saved with the layout.
+   - For a port that is in the last export, the dialog shows the values of the settings file (`.simcfg`). What you set here
+     is in the model with the next export.
 4. **Ports > Port Overview**: all ports of the current cell with their settings and problems.
 5. **Region > Region from Selection**: draws the bounding box of the selected shapes on layer **800/0**, replacing an
    earlier box. Saved with the layout, it gives the same region on the next export. Selected instances count with
@@ -207,8 +214,10 @@ In detail:
      setupEM / setupThermal files for the layout together, else 0 (e.g. 0, 4, 35 for copper pillars on 41/35).
    - The ports with their problems. Ports without complete settings are exported as shapes but left out of the
      `.simcfg`, because setupEM cannot load them. Only the stackup's layers are exported; the others are dropped.
-   - "Open in setupEM". The `.simcfg` is written next to the GDS. If setupEM ends at once with an error code,
-     the plug-in says so after 2 s. For openEMS there is no program to open: write the gds2openEMS model script
+   - "Open in": setupEM or setupSim (the program of [gds2sim](https://github.com/VolkerMuehlhaus/gds2sim)). The next
+     EM export proposes the same program; thermal exports remember their own. The plug-in finds the program on the
+     `PATH`, otherwise it asks once where it is. The `.simcfg` is written next to the GDS. If the program ends at once with
+     an error code, the plug-in says so after 2 s. For openEMS there is no program to open: write the gds2openEMS model script
      yourself from the exported GDS and the `.simcfg`'s `ports`. Use an openEMS stackup (gds2openEMS, never a
      gds2palace one), and don't replace devices: device replacement (ports to `REF_FOR_TRANSISTOR`) is for Palace
      only. The plug-in does not check this.
@@ -217,36 +226,38 @@ In detail:
      (without the stackup's own layers in that range, e.g. SUBGND on 210 or 250); `<name>_portmap.json` maps them
      back to the layout's port numbers (the dialog shows the map when numbers change). Reason: after Palace,
      `combine_extend_snp` takes the highest port number as the port count and fills missing ports with |S| = 1.
-   - The exported GDS also has a box on 800/0, the exported area, and as GDS properties the port numbers, the sides with
-     port walls and the stackup's name, for programs that read only the GDS
-     ([ARCHITECTURE](ARCHITECTURE.md#what-the-export-stores-in-its-gds)). setupEM reads the `.simcfg`.
    - Exporting again updates an existing `.simcfg`: the GDS file, stackup, cell and ports are set, everything
-     else (frequencies, mesh, ... saved with setupEM's Save Config) is kept. The ports always come from the
-     layout, where they are defined.
+     else (frequencies, mesh, ... saved with setupEM's Save Config) is kept. New ports in the layout are added, deleted ones
+     removed.
+   - Ports that you changed in setupEM or setupSim stay as they are there: direction, layers, Z0, excitation, a removed port,
+     or one that you completed there. The status line says how many. Save your changes there before you export.
+     - If you change the same value of the port in the layout after that, the newer value of the layout is taken. Other
+       values of the port stay. A removed port comes back when you change its settings in the layout.
+     - Port numbers always follow the layout. A port is recognised by its shapes, also after Renumber Ports; if it was
+       moved, by its port layer.
+     - The exported GDS has the same ports as the `.simcfg`. Your own layout is not changed.
+     - A split region: each piece keeps the changes in its own settings file. The ports at a cut are always those of the
+       layout, and a removed port comes back, because the joined result needs all ports.
+     - setupEM up to 0.28.0 saves port changes only in the model script. The plug-in takes them from there if the script
+       was saved after the last export and after the `.simcfg`, and if its ports are written out, as setupEM writes them.
    - Other `.simcfg` files next to the export that read the same layout (e.g. a variant with a finer mesh, or for
-     openEMS) are updated too. They get the new ports if their ports were those of the previous export, number by
-     number: layer, direction, from/to/target, impedance and excitation. They also get the stackup, the cell, the
-     datatypes and the port walls, each only if it was that of the previous export; port walls only for Palace and
-     Elmer models. Everything else is kept. A file with other ports is not changed; if this export changed the ports, a
-     message names it. Not touched: the files of a split region's pieces, and a copy of a split region's file. The status
-     line lists the updated files. Headless: `variants` in the result (`updated`, `left`).
+     openEMS) are updated too. They get the new ports of the layout, and each keeps the port changes that you made in it.
+     They also get the stackup, the cell, the datatypes and the port walls, each only if it was that of the previous export;
+     port walls only for Palace and Elmer models. Everything else is kept. Not touched: the files of a split region's
+     pieces, a copy of a split region's file, and a file that was not there or not updated at the last export and has
+     other ports. The status line lists the updated files, and those with older ports. Headless: `variants` in the result
+     (`updated`, `left`).
    - Port walls: every side of the region with an in-plane port on it (made with **as port walls**, or drawn by hand)
      gets `PORTWALL` in the `.simcfg`'s `boundary`; the other sides keep their value (`ABC` in a new file). A side
      with `PORTWALL` but no in-plane port any more loses it: it gets the boundary, `margin` and `air_around` of the
      other sides (setupEM sets 0 on a port wall), and its `port_wall_extension` / `reference_plane_shift` entries
      are removed.
-   - After the export, model scripts (`*.py` next to the GDS and in setupEM's `sim_path`) that read this GDS but
-     have other ports are reported (port number, layer, direction, from/to/target; not excitation or Z0): run as
-     they are, their S-parameters would not match the new port map. The warning is short (script name, number of
-     differing ports, what to do), the port list is under Show Details. What to do depends on whether setupEM
-     links the script to the export's `.simcfg` (setupEM 0.18.1 or newer: Create Model writes the script's name
-     into it, `model_script`, and the export keeps it):
-     - Linked: Open in setupEM continues with the script and takes the new ports into it; press Create Model
-       before you simulate. If setupEM asks "Continue with the script" or "Start from the config", both take the
-       new ports; the choice is only about the other settings.
-     - Linked to another settings file that the export updated: open that file and press Create Model.
-     - Not linked (another name, hand-written, or older): setupEM opens the `.simcfg` as a new model. To keep the
-       script: File > Edit *.py model in place, then Update from it in the bar below the menu, then Create Model.
+   - After the export, press Create Model in setupEM or setupSim: the model script still has the ports of the export
+     before. setupEM continues with the script or asks "Continue with the script" or "Start from the config": both take the
+     new ports, the choice is only about the other settings. setupSim writes the script again.
+   - A script that no settings file belongs to, e.g. one written by hand, keeps its old ports. The status line names it
+     ("old ports: my_line.py") if it reads this GDS and its ports differ (number, layer, direction, from/to/target; not
+     excitation or Z0). To update it: File > Edit *.py model in place, then Update from it in the bar below the menu.
 7. **Create Circuit from EM Result...**: after the Palace run, the EM result with the PDK devices put
    back, for ngspice, VACASK, Xyce or Spectre; see [Circuit wrapper](#circuit-wrapper-ngspice-vacask-xyce-spectre).
 
@@ -272,7 +283,7 @@ cool). Resistor temperatures are not validated yet.
 **EM > Thermal > Export for Thermal...** exports the same region as a model for setupThermal / gds2palace's
 Elmer thermal mode. In the EM panel, switch to the **Thermal** tab at the top: it shows the heat sources of the
 region with their layers and schematic names, the LVS database, and the boundaries of the last thermal export, with
-**Export for Thermal...** and **Open in setupThermal** below (the EM steps, which a thermal model does not need, are
+**Export for Thermal...** and **Open in setupThermal** (or setupSim, as last chosen) below (the EM steps, which a thermal model does not need, are
 hidden; device replacement is not needed for it). The export writes:
 
 - the layout with the devices as drawn (their metal, contacts and vias conduct heat); EM ports and REF patches
@@ -450,7 +461,7 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 | `boundary_ports` | Metals crossing the region's edge; with `create: true`, ports on those that need one (Create Proposed Ports); with `port_wall: true`, in-plane ports for a port wall. A split region: every piece, and one port wall port per piece at each cut (`cut_to` names the other piece). |
 | `mark_ground` | Ground marks: `points` [[metal, x, y], ...]; `clear: true` removes the earlier ones. |
 | `devices` | `action`: `list`, `replace` (`resistors`, default true) or `unreplace`. |
-| `export` | The EM layout `out` (.gds) with its .simcfg and port map, from `box`, else the EM region, else the whole cell (`whole: true` ignores the region). Same result as the export dialog. A split region (several boxes, no `box`): Export All, the whole region and every piece in `<out>_pieces/`; returns the pieces section (`set`) and the warnings. |
+| `export` | The EM layout `out` (.gds) with its .simcfg and port map, from `box`, else the EM region, else the whole cell (`whole: true` ignores the region). Same result as the export dialog. A split region (several boxes, no `box`): Export All, the whole region and every piece in `<out>_pieces/`; returns the pieces section (`set`) and the warnings. `changed_ports`: ports changed in the `.simcfg` after the last export stay changed (`keep`, default) or become those of the layout (`layout`); `port_changes` in the result lists what was `kept` and `lost`. |
 | `export_thermal` | The thermal export (see [Thermal export](#thermal-export-setupthermal)) to `out` (.gds), with the `.tsimcfg` and the thermal map, from `box`, else the EM region, else the whole cell. `lvsdb` for the schematic instance names, `resistors`: false to leave the resistors out as heat sources. |
 
 Every command takes `gds`, `cell` (needed when the file has several top cells), `stackup` (default: the layout's
