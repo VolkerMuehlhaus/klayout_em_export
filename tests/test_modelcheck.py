@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from testpaths import layout_file
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
-from klayout_em_export.modelcheck import linked_scripts, script_info, stale_message, stale_scripts
+from klayout_em_export.modelcheck import linked_scripts, old_scripts, script_info, stale_scripts
 
 failed = []
 
@@ -60,25 +60,17 @@ print("      " + " | ".join(diff))
 check(any(d.startswith("port 2:") for d in diff) and any(d.startswith("port 3:") for d in diff),
       "the changed ports are named")
 
-# the warning: what to do depends on whether setupEM links the script to the export's .simcfg
+# what the status line names: only a script that no program updates. Not the script of the export's own settings file, and
+# never the safety copies that setupEM and setupSim make when they write a script again
 simcfg = os.path.join(folder, "chip_em.simcfg")
-linked = linked_scripts({"model_script": "chip_em.py"}, simcfg)
-text, info, details = stale_message(stale, linked)
-print("      " + " || ".join(info.split(chr(10) * 2)))
-check(text.startswith("2 model scripts") and "Continue with the script\" or" in details,
-      "short text; the setupEM question only in the details")
-check("chip_em.py: Open in setupEM takes the new ports into it" in info
-      and "relative.py: not linked" in info and "Edit *.py model in place" in info,
-      "linked script: Open in setupEM; the other: Edit *.py model in place")
-one = [s for s in stale if s[0].endswith("chip_em.py")]
-text, info, details = stale_message(one, linked_scripts({"written_with": "chip_em.py"}, simcfg))
-check(info.startswith("Open in setupEM takes the new ports into it") and "not linked" not in info,
-      f"one linked script (written_with): {info}")
-text, info, details = stale_message(one, linked_scripts({}, simcfg))
-check(info.startswith("It is not linked") and "EMStudio" not in details, f"no link: {info}")
-text, info, details = stale_message(stale, linked, program="setupSim")
-check("setupEM" not in info + details and "Continue with the script" not in details and "in setupSim, File >" in info and
-      "chip_em.py: Open in setupSim, and press Create Model" in info, f"opened in setupSim: {info}")
+with open(os.path.join(folder, "chip_em_backup_20261226_173948.py"), "w") as f:
+    f.write(script(gds, ports))
+check(sorted(os.path.basename(p) for p, _ in stale_scripts(gds, new, [folder])) == ["chip_em.py", "relative.py"],
+      "a safety copy is not looked at")
+for key in ("model_script", "written_with"):
+    names = old_scripts(gds, new, [folder], linked_scripts({key: "chip_em.py"}, simcfg))
+    check(names == ["relative.py"], f"{key}: only the script that is not linked: {names}")
+check(old_scripts(gds, ports, [folder]) == [], "same ports: no script")
 check(linked_scripts({"written_with": "sub/x.py", "model_script": "notes.txt"}, simcfg) == set(),
       "written_with must be a file name in the same folder, model_script a .py")
 

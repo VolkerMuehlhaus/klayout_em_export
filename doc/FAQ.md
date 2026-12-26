@@ -395,9 +395,7 @@ which net). A split region adds a folder `<name>_em_pieces` with one model per p
 
 Export again: everything you set in setupEM (frequencies, mesh, ...) stays; layout, stackup and ports are updated. If you
 changed ports in setupEM, the export asks first.
-If you run an older model script from setupEM, it reads the new layout with its old port list, and port numbers may
-have shifted. The export warns about each such script; open the export in setupEM and choose **Continue with the
-script**, which takes the new ports and keeps your settings.
+Then press Create Model before you simulate: the model script still has the old ports until then.
 
 ### I changed a port in setupEM. Is that lost when I export again?
 

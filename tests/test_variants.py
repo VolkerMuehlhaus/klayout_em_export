@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from klayout_em_export import tech
 from klayout_em_export.boundary import create_ports, find_crossings
 from klayout_em_export.connectivity import check_ground
-from klayout_em_export.modelcheck import stale_message, stale_scripts, variant_scripts
+from klayout_em_export.modelcheck import old_scripts, variant_scripts
 from klayout_em_export.pipeline import NoUndo, export_em
 from klayout_em_export.ports import PROP_KEY, PortSettings, collect_ports
 from klayout_em_export.simcfg import describe_variants, left_message
@@ -131,11 +131,9 @@ check(text.startswith("one_port.simcfg, set.simcfg, z100.simcfg read this layout
 check(left_message({"left": ["a.simcfg"]}, "octa_em.simcfg").startswith("a.simcfg reads this layout too. Its ports differ "
       "from this export, and it was not updated. Before you simulate it, check the ports in setupEM: octa_em.simcfg has"),
       "one file")
-stale = stale_scripts(gds, main["ports"], [OUT])
-text, info, details = stale_message(stale, set(), variants=variant_scripts(gds, variants["updated"]))
-print("     ", info)
-check(info == "fine.py: open fine.simcfg, which has the new ports, and press Create Model before you simulate.",
-      "the script of a variant is made again from its own settings file")
+check(old_scripts(gds, main["ports"], [OUT]) == ["fine.py"] and
+      old_scripts(gds, main["ports"], [OUT], variant_scripts(gds, variants["updated"])) == [],
+      "the script of an updated variant is not named: Create Model writes it again")
 
 # another stackup: the variants with the previous one follow
 other = path("stackup_copy.xml")

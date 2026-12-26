@@ -647,10 +647,10 @@ The script reads the new layout under the same file name, with its old port list
 port is added or removed, so the old script's port 3 may now be another port, and the S-parameters no longer
 belong to the port map.
 
-The export checks the model scripts next to the layout (and in setupEM's output folder) and warns about each one
-whose ports differ. Then open the export in setupEM: it asks whether to **Continue with the script**. Choose that,
-and setupEM takes the ports, layout file, stackup and cell from the export and keeps your other settings
-(frequencies, mesh, ...) and any code you added to the script. Create Model writes the script.
+So open the export in setupEM or setupSim and press Create Model. It writes the script with the new ports and keeps your
+other settings (frequencies, mesh, ...). If setupEM asks whether to **Continue with the script**, choose that to keep code
+that you added to the script. A script that you wrote yourself is not updated: the status line of KLayout names it after the
+export.
 
 ## setupEM and the Palace run
 

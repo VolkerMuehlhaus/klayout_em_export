@@ -254,18 +254,12 @@ In detail:
      with `PORTWALL` but no in-plane port any more loses it: it gets the boundary, `margin` and `air_around` of the
      other sides (setupEM sets 0 on a port wall), and its `port_wall_extension` / `reference_plane_shift` entries
      are removed.
-   - After the export, model scripts (`*.py` next to the GDS and in setupEM's `sim_path`) that read this GDS but
-     have other ports are reported (port number, layer, direction, from/to/target; not excitation or Z0): run as
-     they are, their S-parameters would not match the new port map. The warning is short (script name, number of
-     differing ports, what to do), the port list is under Show Details. What to do depends on whether setupEM
-     links the script to the export's `.simcfg` (setupEM 0.18.1 or newer: Create Model writes the script's name
-     into it, `model_script`, and the export keeps it):
-     - Linked: Open in setupEM continues with the script and takes the new ports into it; press Create Model
-       before you simulate. If setupEM asks "Continue with the script" or "Start from the config", both take the
-       new ports; the choice is only about the other settings. setupSim doesn't ask: Create Model writes the script again.
-     - Linked to another settings file that the export updated: open that file and press Create Model.
-     - Not linked (another name, hand-written, or older): setupEM opens the `.simcfg` as a new model. To keep the
-       script: File > Edit *.py model in place, then Update from it in the bar below the menu, then Create Model.
+   - After the export, press Create Model in setupEM or setupSim: the model script still has the ports of the export
+     before. setupEM continues with the script or asks "Continue with the script" or "Start from the config": both take the
+     new ports, the choice is only about the other settings. setupSim writes the script again.
+   - A script that no settings file belongs to, e.g. one written by hand, keeps its old ports. The status line names it
+     ("old ports: my_line.py") if it reads this GDS and its ports differ (number, layer, direction, from/to/target; not
+     excitation or Z0). To update it: File > Edit *.py model in place, then Update from it in the bar below the menu.
 7. **Create Circuit from EM Result...**: after the Palace run, the EM result with the PDK devices put
    back, for ngspice, VACASK, Xyce or Spectre; see [Circuit wrapper](#circuit-wrapper-ngspice-vacask-xyce-spectre).
 

@@ -55,6 +55,8 @@ an exported layout in KLayout, the panel now shows its region.
 
 ### Changed
 
+- No message box about old model scripts any more after an export. setupEM and setupSim take the new ports when they open
+  the export, so press Create Model there. Only a script that you wrote yourself is named, in the status line.
 - gds2palace 0.17.0 ships its stackups for IHP's default chip height of 300 µm, and two of them have new names:
   `SG13CMOS5L_300um.xml` (was `SG13CMOS5L_200um.xml`) and `IntM4TM2_FEM_300um.xml` (was `IntM4TM2_FEM_250um.xml`). If
   your layout uses one of the old files, choose the new one with **EM > Stackup...**. For SG13G2, the 200 µm files stay

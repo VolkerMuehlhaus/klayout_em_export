@@ -1272,8 +1272,9 @@ def export_region():
             "in the .simcfg" + ("; port walls " + ", ".join(result["port_walls"]) if result["port_walls"] else "") +
             ("; the other settings kept" if kept else "") + ")" + describe_port_changes(result["port_changes"]) +
             describe_variants(result["variants"]) +
+            describe_old_scripts(gds_path, simcfg_path, port_list, result["variants"]) +
             "".join(f"; {note}" for note in result["notes"]), 10)
-    _warn_stale_scripts(gds_path, simcfg_path, port_list, tool if open_after else None, result["variants"])
+    _tell_variants_left(result["variants"], os.path.basename(simcfg_path), tool)
     if open_after:
         open_simcfg(simcfg_path, tool)
 
@@ -1304,6 +1305,7 @@ def _export_pieces(view, cv, dialog, gds_path):
     _status(f"Exported {len(result['set']['pieces'])} pieces ({names}) into {os.path.basename(result['folder'])}, "
             f"and the whole region {os.path.basename(gds_path)} ({len(result['set']['external'])} ports of the "
             "joined result)" + describe_variants(whole["variants"]) +
+            describe_old_scripts(gds_path, whole["simcfg"], whole["port_list"], whole["variants"]) +
             "".join(f"; {note}" for note in whole["notes"]), 10)
     if result["warnings"]:
         pya.MessageBox.info("EM Export", "Exported. Please check:\n\n- " + "\n- ".join(result["warnings"]),
@@ -1319,7 +1321,7 @@ def _export_pieces(view, cv, dialog, gds_path):
                 shutil.rmtree(path, ignore_errors=True)
             elif os.path.isfile(path):
                 os.remove(path)
-    _warn_stale_scripts(gds_path, whole["simcfg"], whole["port_list"], tool if open_after else None, whole["variants"])
+    _tell_variants_left(whole["variants"], os.path.basename(whole["simcfg"]), tool)
     if open_after:
         open_simcfg(whole["simcfg"], tool)
 
@@ -1628,31 +1630,16 @@ def export_thermal_region():
             (f", {lvs['named']} named from LVS" if lvs else "") +
             ("; the other settings kept" if result["kept_settings"] else "") + ")" +
             describe_variants(result["variants"]), 10)
-    if result["variants"]["left"]:
-        pya.MessageBox.warning("EM Export", left_message(result["variants"], os.path.basename(result["tsimcfg"]),
-                                                         tool, "heat sources"), pya.MessageBox.Ok)
+    _tell_variants_left(result["variants"], os.path.basename(result["tsimcfg"]), tool, "heat sources")
     if dialog.open_after.isChecked():
         open_simcfg(result["tsimcfg"], tool)
 
 
-def updated_on_open(stale, simcfg_path, tool):
-    """The stale scripts (stale_scripts) left to warn about when simcfg_path is opened in tool right after the
-    export: EMStudio updates <name>.py next to the .simcfg on import (ports, layout file, stackup, cell, purpose),
-    so that one is not stale for long. tool None: nothing is opened."""
-    if tool != "EMStudio":
-        return stale
-    model = os.path.normcase(os.path.abspath(os.path.splitext(simcfg_path)[0] + ".py"))
-    return [(path, diff) for path, diff in stale if os.path.normcase(os.path.abspath(path)) != model]
-
-
-def _warn_stale_scripts(gds_path, simcfg_path, port_list, opened_in=None, variants=None):
-    """Warn about model scripts that read the exported GDS but still have other ports (made before a re-export), and
-    about the settings files that were not updated. opened_in: the program the export opens right now (see
-    updated_on_open). variants: the export's result for the other settings files (simcfg.update_variants)."""
-    from .modelcheck import linked_scripts, stale_message, stale_scripts, variant_scripts
-    variants = variants or {"updated": [], "left": []}
-    program = opened_in or open_with()
-    left = left_message(variants, os.path.basename(simcfg_path), program)
+def describe_old_scripts(gds_path, simcfg_path, port_list, variants):
+    """For the status line after an export: '; old ports: my_line.py', '' if there are none. Only the scripts that no
+    program updates, e.g. a script written by hand. For the others, setupEM and setupSim take care when they open the
+    settings file, so the export asks and explains nothing."""
+    from .modelcheck import linked_scripts, old_scripts, variant_scripts
     folders = [os.path.dirname(os.path.abspath(gds_path))]
     data = {}
     try:
@@ -1663,24 +1650,15 @@ def _warn_stale_scripts(gds_path, simcfg_path, port_list, opened_in=None, varian
             folders.append(sim_path)
     except (OSError, ValueError, AttributeError):
         pass
-    stale = updated_on_open(stale_scripts(gds_path, port_list, folders), simcfg_path, opened_in)
-    if not stale:
-        if left:
-            pya.MessageBox.warning("EM Export", left, pya.MessageBox.Ok)
-        return
-    # short message; the port differences and the rest behind "Show Details..."
-    text, informative, details = stale_message(stale, linked_scripts(data, simcfg_path), EMSTUDIO,
-                                               variant_scripts(gds_path, variants["updated"]), program)
-    if left:
-        informative += "\n\n" + left
-    box = pya.QMessageBox(pya.Application.instance().main_window())
-    box.setWindowTitle("EM Export")
-    box.setIcon(pya.QMessageBox.Warning)
-    box.setText(text)
-    box.setInformativeText(informative)
-    box.setDetailedText(details)
-    box.setStandardButtons(pya.QMessageBox.Ok)
-    box.exec_()
+    handled = linked_scripts(data, simcfg_path) | set(variant_scripts(gds_path, variants["updated"]))
+    names = old_scripts(gds_path, port_list, folders, handled)
+    return "; old ports: " + ", ".join(names) if names else ""
+
+
+def _tell_variants_left(variants, name, tool, what="ports"):
+    """The one message after an export: other settings files of this layout that were not updated"""
+    if variants["left"]:
+        pya.MessageBox.warning("EM Export", left_message(variants, name, tool, what), pya.MessageBox.Ok)
 
 
 # ---------- ports ----------

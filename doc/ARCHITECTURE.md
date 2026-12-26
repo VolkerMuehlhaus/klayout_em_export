@@ -76,7 +76,7 @@ modules only collect input and call the core.
 | `thermal.py` | The thermal export for setupThermal / gds2palace's Elmer thermal mode: the devices stay as drawn, each gets one heat source (the technology's `heat_area`) on a marker layer of its own; writes the `.tsimcfg` and `_thermalmap.json`. See [Thermal export](#thermal-export). |
 | `update.py` | Check for Updates: the latest GitHub release tag of the original repo against `__version__`, the CHANGES.md sections in between (at that tag), a development checkout (`.git` in the package folder: KLayout removes it on install) or a Salt Mine install. Standard library only (urllib, no pya); installs nothing. |
 | `lvs.py` | The schematic instance names of the heat sources, from a KLayout LVS database (`.lvsdb`). |
-| `modelcheck.py` | Finds model scripts that read an exported GDS but have other ports (stale after a re-export). |
+| `modelcheck.py` | Reads the ports of model scripts, and finds scripts that read an exported GDS but have other ports. |
 | `pipeline.py` | The workflow without the GUI, as data: `export_em` (the whole export), `export_checks` (what the export dialog reports), `layout_devices`, `region_ports`, the `NoUndo` view stand-in, the meta info keys. Reads no settings file: the caller passes stackup, ground marks and technology. Used by `gui.py`, the batch tests and `cli.py`. |
 | `cli.py` | Headless JSON interface, run by KLayout in batch mode (`-zz`); one command per request (status, ports, region, ground, devices, export, export_thermal). Writes changed layouts to an explicit output file, never the settings file. |
 | `tools/em_cli.py` | Plain-Python launcher for `cli.py`: finds KLayout, passes the request, prints the result. |
@@ -187,8 +187,7 @@ settings file and opening setupEM / EMStudio, and `cli.py` the request handling.
 8. Optionally open the `.simcfg` in setupEM or setupSim (`<program> -simcfg <file>`), as chosen in the export dialog
    (`gui.TOOLS`, `gui.THERMAL_TOOLS` for the thermal export). The choice is remembered as `open_with` and
    `open_with_thermal`; the panel's buttons follow it, and the EM menu has one entry per program. For setupSim,
-   the settings file is the model and Create Model writes the script again, so the warning about old scripts differs
-   (`modelcheck.stale_message(program=)`).
+   the settings file is the model and Create Model writes the script again.
    **EMStudio is hidden** (`gui.EMSTUDIO = False`, 2026-11-10): its `.simcfg` import (IHP-GmbH/EMStudio PR #53) is
    not merged. The launch code stays: with `EMSTUDIO = True`
    the EM export dialog and the EM menu offer it too (`EMStudio <file>`); a remembered EMStudio gives setupEM while it
@@ -559,10 +558,11 @@ the changed ports follows `<name>.simcfg`. The variant's own `GdsFile` path and 
 The model script (`.py`) that setupEM writes is not updated by a re-export, and it reads the GDS by file name. Run
 after a re-export, it would use the new layout with its old ports, which may have been renumbered; Create Circuit
 would then wire the devices to the wrong ports, without any error. So the export reads the scripts next to the GDS
-and in setupEM's `sim_path` with `ast` (`modelcheck.py`, never run) and warns about each one whose ports differ.
-A hand-edited script keeps its code through setupEM's preserve mode (Edit *.py model in place), but setupEM cannot
-yet take the new ports from the `.simcfg` there: loading a `.simcfg` ends preserve mode, so the ports are set in
-the Ports tab by hand.
+and in setupEM's `sim_path` with `ast` (`modelcheck.py`, never run). There is no message box about them: setupEM and
+setupSim take the new ports when they open the settings file. Only a script without a settings file, e.g. one written by
+hand, is named in the status line if its ports differ. The safety copies `<name>_backup_<date>_<time>.py` are never
+looked at.
+A hand-edited script keeps its code with Edit *.py model in place; Update from it in the bar takes the new ports.
 
 With EMStudio (hidden, see the export steps): when the export opens EMStudio, the EMStudio model `<name>.py` next
 to the `.simcfg` is left out of that warning (`gui.updated_on_open`): EMStudio's import replaces its ports with the

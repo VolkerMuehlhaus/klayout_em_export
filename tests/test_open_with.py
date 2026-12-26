@@ -1,12 +1,11 @@
 # Batch test (KLayout -z -nc -rx -r, imports gui.py, so it needs pya): the programs that open an export.
-# The command line per program, the choice remembered for EM and for thermal exports, and which stale model scripts are still reported when the
-# export opens EMStudio (which updates <name>.py next to the .simcfg on import), and native_path for the output path
-# shown in the export dialog. Reads and writes no settings file.
+# The command line per program, the choice remembered for EM and for thermal exports, and native_path for the output
+# path shown in the export dialog. Reads and writes no settings file.
 import os
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from klayout_em_export.gui import (ALL_TOOLS, EMSTUDIO, THERMAL_TOOLS, TOOLS, _open_row, launch_command, native_path,
-                                   open_with, quick_exit_text, updated_on_open, writable_output)
+                                   open_with, quick_exit_text, writable_output)
 
 failed = []
 
@@ -43,16 +42,6 @@ for tools in (TOOLS, THERMAL_TOOLS):
     box, programs = _open_row(tools, False, "setupSim")
     check([programs.itemText(i) for i in range(programs.count)] == list(tools) and
           tools[programs.currentIndex] == "setupSim" and not box.isChecked(), f"the dialog offers {tools}, the last one chosen")
-
-folder = os.path.join(os.sep, "w")
-simcfg = os.path.join(folder, "x_em.simcfg")
-own_model = (os.path.join(folder, "x_em.py"), ["port 2: direction Z -> -Z"])
-other = (os.path.join(folder, "older_model.py"), ["port 3 is gone"])
-stale = [own_model, other]
-check(updated_on_open(stale, simcfg, "EMStudio") == [other],
-      "opened in EMStudio: <name>.py is updated on import, only the other script is reported")
-check(updated_on_open(stale, simcfg, "setupEM") == stale, "opened in setupEM: both reported")
-check(updated_on_open(stale, simcfg, None) == stale, "not opened: both reported")
 
 # KLayout's Python joins with "/" also on Windows: D:\\...\\guide/cascode_em.gds
 check(native_path("D:\\work\\guide/cascode_em.gds") == "D:\\work\\guide\\cascode_em.gds", "mixed Windows path")
