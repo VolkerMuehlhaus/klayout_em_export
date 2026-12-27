@@ -39,7 +39,7 @@ not change the stackup or the solver settings.
 
 ### What do I need to install?
 
-KLayout 0.29 or newer with the IHP SG13G2 PDK, the plug-in in KLayout's `salt` folder (next question), and a Python
+KLayout 0.30 or newer with the IHP SG13G2 PDK, the plug-in in KLayout's `salt` folder (next question), and a Python
 environment with `pip install setupEM snp2le`. Palace runs on Linux; on Windows, setupEM hands the run to WSL or to
 a Linux machine. The [user's guide](userguide/klayout_em_export_userguide.md#installation) has the table, and the
 [README](../README.md) lists which versions of gds2palace and setupEM each feature needs.

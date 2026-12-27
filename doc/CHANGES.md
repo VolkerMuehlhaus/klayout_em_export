@@ -2,6 +2,8 @@
 
 ## Highlights
 
+- Your port changes in setupEM and setupSim stay when you export again (0.10.0)
+- Open an export in setupSim, the program of gds2sim (0.10.0)
 - Notes for AI agents that help you use the plug-in (0.9.1)
 - Assemblies of dies: device ports and heat sources from each die's own export (0.9.0)
 - Assemblies of dies: nets through the bumps, layer names and stackup loaded with the layout (0.8.0)
@@ -16,7 +18,7 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
-## Not released yet
+## 0.10.0 (27 December 2026)
 
 ### New
 
@@ -48,6 +50,7 @@ After an update, press Create Model again: the model script still has the old po
 
 ### Changed
 
+- KLayout 0.30 or newer: the PDK cells of the current IHP PDK don't work in KLayout 0.29.
 - Layouts of [Door](https://github.com/IHP-GmbH/Door): for `cascode.layout.room`, the export dialog now proposes
   `cascode_em.gds` and `cascode_thermal.gds`, as for `cascode.gds`. Until now it was `cascode.layout_em.gds`. That longer
   name is still proposed if the short one is the export of another layout. The output of your last export stays.

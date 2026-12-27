@@ -2,7 +2,7 @@
 
 Volker Mühlhaus, volker@muehlhaus.com
 ---
-Document version: 2026-12-20, plug-in version 0.9.1
+Document version: 2026-12-27, plug-in version 0.10.0
 
 ## Contents
 
@@ -176,7 +176,7 @@ the bottom and top, the bias resistors are at the left edge, and a large ground 
 
 | What | What for | How to get it |
 | --- | --- | --- |
-| KLayout 0.29 or newer | the layout editor the plug-in runs in | [klayout.de](https://www.klayout.de) |
+| KLayout 0.30 or newer | the layout editor the plug-in runs in | [klayout.de](https://www.klayout.de) |
 | IHP SG13G2 PDK for KLayout | recognises your transistors and resistors (PDK cells) | [IHP-Open-PDK](https://github.com/IHP-GmbH/IHP-Open-PDK), KLayout setup as described there |
 | the plug-in | this guide | KLayout's package manager (below) |
 | a Python environment with setupEM | setupEM 0.18.4 or newer, gds2palace 0.13.0 or newer, snp2le 0.2.0 or newer | `pip install --upgrade setupEM gds2palace snp2le` |

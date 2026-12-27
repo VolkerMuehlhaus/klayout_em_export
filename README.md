@@ -19,7 +19,7 @@
 
 ## Status
 
-Version 0.9.1, in active development. SG13CMOS5L works like SG13G2. Ports, the export and the checks work with any
+Version 0.10.0, in active development. SG13CMOS5L works like SG13G2. Ports, the export and the checks work with any
 gds2palace or gds2openEMS stackup; device recognition needs a [technology module](doc/ARCHITECTURE.md#technologies).
 
 | To use | You need |
@@ -32,7 +32,7 @@ gds2palace or gds2openEMS stackup; device recognition needs a [technology module
 
 ## Install
 
-1. [KLayout](https://www.klayout.de) 0.29 or newer (tested: 0.29.4 on Windows, 0.30.12 on Linux) with the
+1. [KLayout](https://www.klayout.de) 0.30 or newer (tested: 0.30.12 on Windows and Linux) with the
    [IHP SG13G2 PDK](https://github.com/IHP-GmbH/IHP-Open-PDK).
 2. setupEM with gds2palace and the Palace solver: the [install script of gds2palace](https://github.com/VolkerMuehlhaus/gds2palace_ihp_sg13g2/tree/main/scripts)
    (Linux, or Windows with Palace in WSL) sets up all three. Then `pip install snp2le` in that Python environment,
