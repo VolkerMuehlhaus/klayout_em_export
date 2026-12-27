@@ -37,7 +37,8 @@ port shapes) and setupEM's `.simcfg` format.
 - **Outside KLayout.** `tools/spice_wrapper.py` needs snp2le (vector fitting), which does not live in KLayout's
   Python. Create Circuit runs it as a subprocess with a separate Python (`circuit.default_python`: the
   `snp2le_python` setting, else the Python next to setupEM). It also works from the command line on its own.
-- **Tested with** KLayout 0.29.4 on Windows and 0.30.12 on Linux; `api-version` in `grain.xml` is 0.29.
+- **Tested with** KLayout 0.30.12 on Windows and Linux. The plug-in also runs in 0.29 (`api-version` in `grain.xml`), but the
+  PDK cells of the IHP PDKs of November 2026 and later need 0.30 (`pin.py` of pycell4klayout-api).
 - **Version:** in `grain.xml` (KLayout's package manager) and `__version__` in `python/klayout_em_export/__init__.py`,
   kept equal (`test_version.py`); the EM panel's title and the CLI's `status` show it. Raise both together.
 - **PDK.** Device recognition uses the SG13G2 PDK library (`SG13_dev`) loaded in KLayout. Static device cells
