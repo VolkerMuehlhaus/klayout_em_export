@@ -82,6 +82,9 @@ If a layout has several versions of a transistor and you delete one of them, KLa
 names when you open the layout again. The panel then showed such a transistor as not replaced and its ports as left over,
 and a new thermal export set its power to 0 W. Now it stays replaced, and the power stays.
 
+The panel and the export dialog also said this of each replaced device outside the EM region. The export itself was
+right. Now they only name devices that you really moved or deleted.
+
 **Start folder of the programs opened from KLayout.**  
 setupEM and setupSim now start in the folder of your export. Until now it was the folder KLayout runs in, which can be its
 program folder. On Windows, you can't rename or delete the folder of the export while setupEM or setupSim is open.

@@ -611,15 +611,16 @@ class EMPanel(pya.QWidget):
             self.devices_detail.setText(IDLE_DETAIL)
             self.devices_detail.setVisible(True)
             return
-        devices, unknown = gui.find_layout_devices(layout, cell, stackup, clip)
+        from .devices import (REF_NAME, devices_in, missing_library_note, orphaned_tags, replaced_elsewhere_tags,
+                              touching_patches, unconnected_terminals)
+        in_cell, unknown = gui.find_layout_devices(layout, cell, stackup)
+        devices = devices_in(in_cell, clip)
         capacitor_pcells = getattr(technology, "CAPACITOR_PCELLS", {})
         capacitors = [d for d in devices if d.pcell in capacitor_pcells]
         transistors = [d for d in devices if not d.is_resistor and d.pcell not in capacitor_pcells]
         resistors = [d for d in devices if d.is_resistor]
         self._fill_devices(devices, layout, technology)
         lines = [f"{count} x {qname}: cannot be read, not in the EM model as a device" for qname, count in unknown]
-        from .devices import (REF_NAME, missing_library_note, orphaned_tags, replaced_elsewhere_tags, touching_patches,
-                              unconnected_terminals)
         library_note = missing_library_note(devices)
         if library_note:
             lines.insert(0, library_note[1])
@@ -631,14 +632,14 @@ class EMPanel(pya.QWidget):
                             "replacement is for Palace, with a gds2palace stackup)")
         touching = touching_patches(layout, cell, stackup)
         loose = unconnected_terminals(layout, devices, self.result) if self.result is not None else []
-        orphans = orphaned_tags(layout, cell, devices)
+        orphans = orphaned_tags(layout, cell, in_cell)      # a device outside the region is still there
         # an assembly of dies: the dies' device ports come from their own EM exports, with the devices' info
-        from_dies = (replaced_elsewhere_tags(layout, cell, devices)
+        from_dies = (replaced_elsewhere_tags(layout, cell, in_cell)
                      if layernames.layer_file(gui._layout_file(layout)) else {})
         orphans = {i: p for i, p in orphans.items() if i not in from_dies}
         # an exported EM model (the GDS file of its own setupEM file): the export removed the replaced devices' shapes
         # and kept the tagged ports, so every one looks "no longer there". Undo Replace would delete the device ports.
-        if orphans and not devices and gui.exported_model(layout):
+        if orphans and not in_cell and gui.exported_model(layout):
             self._set_exported(gui.exported_model(layout))
             ports = sum(len(p) for p in orphans.values())
             self.devices_step.set(OK, f"exported EM model: {len(orphans)} device(s) replaced by {ports} port(s)")

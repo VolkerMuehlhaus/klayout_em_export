@@ -530,11 +530,9 @@ def layout_technology(layout):
 def find_layout_devices(layout, cell, stackup, clip=None):
     """(devices, unknown) of cell, with the replaced ones marked (devices.find_devices, mark_replaced); with clip
     (Box, dbu) only the devices that reach into it."""
-    from .devices import find_devices, mark_replaced
+    from .devices import devices_in, find_devices, mark_replaced
     devices, unknown = find_devices(layout, cell, stackup, layout_technology(layout)[0])
-    if clip is not None:
-        devices = [d for d in devices if d.bbox.overlaps(clip)]
-    return mark_replaced(layout, cell, devices), unknown
+    return devices_in(mark_replaced(layout, cell, devices), clip), unknown
 
 
 def device_clip(layout, cell):
@@ -1229,8 +1227,7 @@ class ExportDialog(pya.QDialog):
         else:
             clip = None if self.box is None else self.box.to_itype(self.em_layout.dbu)
             ports = collect_ports(self.em_layout, self.cell, clip, stackup=self.stackup)
-        clip = None if self.box is None else self.box.to_itype(self.em_layout.dbu)
-        devices = find_layout_devices(self.em_layout, self.cell, self.stackup, clip)[0]
+        devices = find_layout_devices(self.em_layout, self.cell, self.stackup)[0]
         checks = export_checks(self.em_layout, self.cell, self.stackup, ports, devices,
                                ground_seeds(self.em_layout), self.box, self.layout_file)
         problems, left_out = checks["problems"], checks["left_out"]
