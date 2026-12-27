@@ -10,7 +10,7 @@ import re
 import pya
 
 from .connectivity import check_ground, net_labels, port_net_names, port_nets
-from .devices import (device_shapes, find_devices, mark_replaced, orphaned_tags, touching_patches,
+from .devices import (device_shapes, devices_in, find_devices, mark_replaced, orphaned_tags, touching_patches,
                       unconnected_terminals)
 from .boundary import port_wall_sides
 from .export import EM_REGION, PORT_LAYERS, export_flat   # noqa: F401  (EM_REGION is this module's public name for it)
@@ -112,7 +112,7 @@ def patch_warnings(layout, cell, stackup, box=None):
 
 
 def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, layout_file=None):
-    """What the export dialog reports before the export, as data:
+    """What the export dialog reports before the export, as data (devices: those of the whole cell, box: the region):
     problems: port problems, shorts, unconnected device terminals, touching REF patches, orphaned device ports (texts;
     not the ports of devices replaced in the designs a layout_file is made from, see devices_replaced_elsewhere);
     left_out: layout port numbers without complete settings (exported as shapes, not in the .simcfg);
@@ -122,7 +122,7 @@ def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, lay
     check = check_ground(layout, cell, stackup, _clip(layout, box), seeds, ports)
     problems += [f"port {n}: both ends are on the same net (short circuit)" for n in check.shorted]
     problems += [f"{t} of {d.pcell} {d.id.split('@')[0]} is not connected to any wiring"
-                 for d, t in unconnected_terminals(layout, devices, check)]
+                 for d, t in unconnected_terminals(layout, devices_in(devices, _clip(layout, box)), check)]
     problems += patch_warnings(layout, cell, stackup, box)
     problems += [f"ports of {i.split('@')[0]}: that device is no longer there (moved or deleted); Undo Replace, "
                  "then Replace All" for i in sorted(orphaned_tags(layout, cell, devices,

@@ -226,6 +226,7 @@ def mark_replaced(layout, cell, devices):
 def orphaned_tags(layout, cell, devices, replaced_elsewhere=False):
     """{device id: {terminal: port number}} of tagged ports and patches whose device is not found in cell: the device
     was moved (its id holds its position) or deleted. Undo Replace removes them, Replace All makes new ones.
+    devices: those of the whole cell, not only of the region, as the tags are from the whole cell.
     replaced_elsewhere: the layout is not a design but made from one, an exported EM model or an assembly of dies
     (devices_replaced_elsewhere): device ports that carry their device's info are no orphans there."""
     ids = {device.id for device in devices}
@@ -237,7 +238,8 @@ def orphaned_tags(layout, cell, devices, replaced_elsewhere=False):
 
 def replaced_elsewhere_tags(layout, cell, devices):
     """{device id: {terminal: port number}} of the device ports that carry their device's info but whose device is
-    not in cell: in an exported EM model or an assembly of dies, the devices replaced in the design."""
+    not in cell: in an exported EM model or an assembly of dies, the devices replaced in the design. devices: those of
+    the whole cell."""
     ids = {device.id for device in devices}
     described = {}
     tags = _device_tags(layout, cell, described)
@@ -357,6 +359,11 @@ def unreplace(view, cell, ids=None):
     finally:
         view.commit()
     return len(tagged)
+
+
+def devices_in(devices, clip):
+    """The devices that reach into clip (Box, dbu), the region; None: all."""
+    return list(devices) if clip is None else [d for d in devices if d.bbox.overlaps(clip)]
 
 
 def unconnected_terminals(layout, devices, check):
