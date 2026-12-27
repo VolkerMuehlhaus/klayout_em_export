@@ -87,7 +87,9 @@ removed, cells = remove_dummy_fill(ly2, top2, st)
 check(removed.get((8, 22)) == 25 and cells == 1 and not ly2.has_cell("TILE"),
       f"all placements fill: 25 removed, the empty tile cell deleted ({cells})")
 
-# the FMD layouts: vias and devices unchanged
+# the FMD layouts: the fill is removed (their fill shapes are known: the files are the unchanged originals), vias and
+# devices unchanged. After an intended change of the rule, check the new numbers in the layout and put them here.
+FILL_SHAPES = {"FMD_QNC_60_ghz_mpa_filled.gds": 68312, "FMD_QNC_Stacked_180GHz_PA.gds": 617659}
 layouts, skipped = large_layouts()
 for name, path in layouts:
     fmd = pya.Layout()
@@ -98,9 +100,10 @@ for name, path in layouts:
     via_counts = {v: count(fmd, cell, v, 0) for v in vias}
     devices = sorted((d.id, sorted(d.terminals)) for d in find_devices(fmd, cell, st)[0])
     removed, cells = remove_dummy_fill(fmd, cell, st)
+    check(sum(removed.values()) == FILL_SHAPES[name],
+          f"{name}: {sum(removed.values())} of {FILL_SHAPES[name]} fill shapes removed, {cells} cells deleted")
     check({v: count(fmd, cell, v, 0) for v in vias} == via_counts
           and sorted((d.id, sorted(d.terminals)) for d in find_devices(fmd, cell, st)[0]) == devices,
-          f"{name}: {sum(removed.values())} fill shapes removed, {cells} cells deleted; vias and devices "
-          f"({len(devices)}) unchanged")
+          f"{name}: vias and devices ({len(devices)}) unchanged")
 
 print("all passed" + skipped if not failed else f"FAILED: {'; '.join(failed)}")

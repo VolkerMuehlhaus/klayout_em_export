@@ -104,6 +104,13 @@ def devices_replaced_elsewhere(layout_file):
     return bool(layout_file) and (bool(own_setup_files(layout_file)) or layer_file(layout_file) is not None)
 
 
+def patch_warnings(layout, cell, stackup, box=None):
+    """Texts about the REF patches in the region (box) that touch or overlap: the EM model gets one reference there."""
+    return [f"REF patches of {a.split('@')[0]} and {b.split('@')[0]} touch: one shared reference in the EM model; "
+            "try Undo Replace, then Replace All"
+            for a, b in touching_patches(layout, cell, stackup, _clip(layout, box))]
+
+
 def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, layout_file=None):
     """What the export dialog reports before the export, as data:
     problems: port problems, shorts, unconnected device terminals, touching REF patches, orphaned device ports (texts;
@@ -116,9 +123,7 @@ def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, lay
     problems += [f"port {n}: both ends are on the same net (short circuit)" for n in check.shorted]
     problems += [f"{t} of {d.pcell} {d.id.split('@')[0]} is not connected to any wiring"
                  for d, t in unconnected_terminals(layout, devices, check)]
-    problems += [f"REF patches of {a.split('@')[0]} and {b.split('@')[0]} touch: one shared reference in the EM model; "
-                 "try Undo Replace, then Replace All" for a, b in touching_patches(layout, cell, stackup,
-                                                                                   _clip(layout, box))]
+    problems += patch_warnings(layout, cell, stackup, box)
     problems += [f"ports of {i.split('@')[0]}: that device is no longer there (moved or deleted); Undo Replace, "
                  "then Replace All" for i in sorted(orphaned_tags(layout, cell, devices,
                                                                   devices_replaced_elsewhere(layout_file)))]
