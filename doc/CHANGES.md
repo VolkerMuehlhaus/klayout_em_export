@@ -55,6 +55,9 @@ dialog and the headless commands now name the device and the missing terminal be
   only works with the PDK's own xschem settings. The testbench has this line only if you give Create Circuit no PDK
   folder; else the circuit file loads the library. Create Circuit keeps a testbench that is there already: to get the new
   one, delete or rename the old one first.
+- Folders and files with a space in the name work now. The symbol and the starter testbench didn't find their files, and
+  the simulator didn't find the PDK's model library or, with Xyce, the S-parameter file. Create the circuit again to get
+  the new files, and delete or rename an old testbench first.
 
 ## 0.10.0 (27 December 2026)
 

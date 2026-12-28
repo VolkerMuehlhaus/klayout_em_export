@@ -422,6 +422,11 @@ def build(portmap, em_pins, dc_blocks, name, numbered_pins=False):
     return c
 
 
+def spice_path(path):
+    """A file name for an ngspice or Xyce line: in quotes if it has a space, else the line ends for them at the space."""
+    return f'"{path}"' if " " in path else path
+
+
 def write_spice(c, simulator, em, em_file, em_name, pdk):
     """ngspice or Xyce netlist."""
     out = [f"* {c.name}: EM model with PDK devices for {simulator}, "
@@ -431,11 +436,11 @@ def write_spice(c, simulator, em, em_file, em_name, pdk):
         out += ["* the EM model's equivalent circuit (snp2le):", f".include {os.path.basename(em_file)}"]
     else:
         out += ["* the EM model: its S-parameters, read by Xyce's YLIN element",
-                f".model {c.name}_em LIN TSTONEFILE={em_file}"]
+                f".model {c.name}_em LIN TSTONEFILE={spice_path(em_file)}"]
     out.append(f"* PDK model libraries ({simulator}):")
     for kind in sorted(c.kinds):
         lib, section = c.tech.LIBRARIES[kind]
-        out.append(("" if pdk else "* ") + f".lib {c.tech.lib_path(pdk, simulator, lib)} {section}")
+        out.append(("" if pdk else "* ") + f".lib {spice_path(c.tech.lib_path(pdk, simulator, lib))} {section}")
     out += [f"* notes: {n}" for n in c.notes]
     out += ["", f".subckt {c.name} {' '.join(c.pins)}"]
     if em == "fit":
@@ -529,7 +534,9 @@ def xschem_symbol(c, netlist_file):
     xschem put an .include of the circuit file into the netlist, so placing the symbol in a
     schematic is all it takes. The file's full path if it is there, else the name in the symbol's folder (the files were
     moved, or a container has them elsewhere). The folder alone is not enough: xschem looks into the include before
-    @symname is known, and abs_sym_path then gives the folder xschem was started in."""
+    @symname is known, and abs_sym_path then gives the folder xschem was started in.
+    Braces around the names for Tcl and quotes around the result for the simulator: a folder can have spaces. xschem's
+    file format needs a backslash before a brace, and two before a quote in an attribute."""
     left, right = xschem_sides(c.pins)
     rows = max(len(left), len(right), 1)
     longest = max([len(p) for p in left] or [0]) + max([len(p) for p in right] or [0])
@@ -539,8 +546,9 @@ def xschem_symbol(c, netlist_file):
     out = [XSCHEM_HEADER + "K {type=subcircuit",
            'format="@name @pinlist @symname"',
            'template="name=x1"',
-           f'spice_sym_def="tcleval(.include [lindex [concat [glob -nocomplain {include}] '
-           f'[file join [file dirname [abs_sym_path @symname\\\\.sym]] {os.path.basename(include)}]] 0])"',
+           f'spice_sym_def="tcleval(.include \\\\"[lindex [concat [glob -nocomplain \\{{{include}\\}}] '
+           f'[list [file join [file dirname [abs_sym_path \\{{@symname\\\\.sym\\}}]] '
+           f'\\{{{os.path.basename(include)}\\}}]]] 0]\\\\")"',
            "}", "V {}", "S {}", "E {}",
            f"L 4 {-half} {top} {half} {top} {{}}", f"L 4 {-half} {-top} {half} {-top} {{}}",
            f"L 4 {-half} {top} {-half} {-top} {{}}", f"L 4 {half} {top} {half} {-top} {{}}"]
@@ -563,9 +571,9 @@ def xschem_testbench(c, symbol_file, position, simulator, pdk=""):
     designer adds sources and loads. The symbol by its full path if it is there, else by its name, as in xschem_symbol:
     Door starts xschem in a folder of its own. The PDK's model libraries only without a PDK folder: with it, the circuit
     file loads them, and $::SG13G2_MODELS is only known with the PDK's xschemrc (else the line becomes a "?", an error
-    in Xyce)."""
+    in Xyce). Braces around the path: a folder can have spaces."""
     full = os.path.abspath(symbol_file).replace("\\", "/")
-    symbol = f"tcleval([lindex [concat [glob -nocomplain {full}] {os.path.basename(full)}] 0])"
+    symbol = f"tcleval([lindex [concat [glob -nocomplain \\{{{full}\\}}] {os.path.basename(full)}] 0])"
     models = "\n".join(f".lib $::SG13G2_MODELS{'_XYCE' if simulator == 'xyce' else ''}/{c.tech.LIBRARIES[kind][0]} "
                        f"{c.tech.LIBRARIES[kind][1]}" for kind in sorted(c.kinds))
     out = [XSCHEM_HEADER + "K {}", "V {}", "S {}", "E {}",

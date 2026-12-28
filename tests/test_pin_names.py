@@ -93,16 +93,18 @@ boxes = [line.split("name=")[1].split()[0] for line in symbol.splitlines() if li
 check(boxes == circuit.pins, f"symbol pins in the subcircuit's order: {boxes}")
 check("type=subcircuit" in symbol and 'format="@name @pinlist @symname"' in symbol, "a subcircuit symbol")
 full = os.path.abspath(os.path.join("some", "folder", "cascode.cir")).replace("\\", "/")
-check("spice_sym_def=" in symbol and f"[glob -nocomplain {full}]" in symbol,
+check("spice_sym_def=" in symbol and f"[glob -nocomplain \\{{{full}\\}}]" in symbol,
       "the symbol includes the circuit file by its full path: xschem started in any folder finds it")
-check("abs_sym_path" in symbol and " cascode.cir]] 0])" in symbol, "else from the symbol's own folder")
+check("[abs_sym_path \\{@symname\\\\.sym\\}]" in symbol and " \\{cascode.cir\\}]]] 0]" in symbol,
+      "else from the symbol's own folder")
+check('tcleval(.include \\\\"[lindex' in symbol and ' 0]\\\\")"' in symbol, "the include in quotes: a folder can have spaces")
 check(position["Cas_out"][2] == 1 and position["Cas_in"][2] == -1 and position["Cas_Bias"][2] == -1,
       "pins with 'out' in the name on the right, the others on the left")
 check(spice_wrapper.xschem_sides(["a", "b", "c"]) == (["a", "b"], ["c"]), "no 'out' pin: second half on the right")
 symbol_file = os.path.join("some", "folder", "cascode.sym")
 testbench = spice_wrapper.xschem_testbench(circuit, symbol_file, position, "ngspice")
 full = os.path.abspath(symbol_file).replace("\\", "/")
-check(f"C {{tcleval([lindex [concat [glob -nocomplain {full}] cascode.sym] 0])}} 0 0 0 0 {{name=x1}}" in testbench,
+check(f"C {{tcleval([lindex [concat [glob -nocomplain \\{{{full}\\}}] cascode.sym] 0])}} 0 0 0 0 {{name=x1}}" in testbench,
       "the testbench places the symbol by its full path, else by its name")
 check(all(f"lab={pin}}}" in testbench for pin in circuit.pins), "a label at each pin")
 check(".lib $::SG13G2_MODELS/cornerHBT.lib hbt_typ" in testbench and "cornerRES" not in testbench,
@@ -112,5 +114,12 @@ for sim in ("ngspice", "xyce"):
     check("SG13G2_MODELS" not in with_pdk and "name=MODEL" not in with_pdk and "code_shown.sym" in with_pdk,
           f"{sim}, with a PDK folder: no model library, the circuit file loads it")
 check("print v(Cas_out) v(Cas_in) v(Cas_Bias)" in testbench, "an operating point that prints the pin voltages")
+
+# paths with a space: in quotes for the simulator, without one as before
+spaced = spice_wrapper.write_spice(circuit, "xyce", "snp", "C:/my models/amp_dc.s3p", None, "C:/my pdk/ihp-sg13g2")
+check('TSTONEFILE="C:/my models/amp_dc.s3p"' in spaced, "the S-parameter file in quotes")
+check('\n.lib "C:/my pdk/ihp-sg13g2/libs.tech/xyce/models/cornerHBT.lib" hbt_typ' in spaced, "the model library in quotes")
+plain = spice_wrapper.write_spice(circuit, "xyce", "snp", "C:/models/amp_dc.s3p", None, "C:/pdk/ihp-sg13g2")
+check("TSTONEFILE=C:/models/amp_dc.s3p" in plain and '"' not in plain, "no quotes without a space")
 
 print("FAILED: " + "; ".join(failed) if failed else "all passed")
