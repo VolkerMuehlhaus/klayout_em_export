@@ -1,12 +1,13 @@
 # Batch test (KLayout -z -nc -rx -r): Create Circuit's preset EM result. From the port map, the export's .simcfg says
-# where setupEM puts the model; the best result is preset: calibrated with 0 Hz, then 0 Hz, then calibrated, then raw.
+# where setupEM puts the model; the best result is preset: with 0 Hz before without, and the de-embedded one first only
+# with port walls (gds2palace writes <name>_deembedding.json then).
 import json
 import os
 import sys
 import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pya  # noqa: F401
-from klayout_em_export.circuit import default_snp
+from klayout_em_export.circuit import default_snp, is_calibrated, warning_first
 
 failures = []
 
@@ -25,10 +26,18 @@ check(default_snp(portmap) == ("", ""), "no .simcfg, no model folder: nothing pr
 json.dump({"application": "setupEM", "saved_values": {}}, open(base + ".simcfg", "w"))
 out = os.path.join(folder, "palace_model", "amp_em_data", "output", "amp_em")
 os.makedirs(out)
-for kind in ("", "_deembedded", "_dc", "_dc_deembedded"):
+for kind in ("_deembedded", "", "_dc_deembedded", "_dc"):
     open(os.path.join(out, f"amp_em{kind}.s3p"), "w").write("")
     path, found = default_snp(portmap)
     check(found == kind and path.endswith(f"amp_em{kind}.s3p"), f"with {kind or 'the raw result'} written: {found!r}")
+check(not is_calibrated(os.path.join(out, "amp_em_dc_deembedded.s3p")), "no port walls: the inductance is estimated")
+open(os.path.join(out, "amp_em_dc_deembedding.json"), "w").write("{}")
+check(default_snp(portmap)[1] == "_dc_deembedded" and is_calibrated(os.path.join(out, "amp_em_dc_deembedded.s3p")),
+      "with port walls: the calibrated result")
+joined = os.path.join(tempfile.mkdtemp(), "set_deembedded.s3p")
+open(joined, "w").write("")
+check(is_calibrated(joined) and not is_calibrated(os.path.join(out, "amp_em.s3p")),
+      "a joined result (nothing without _deembedded there) is calibrated, a raw one is not")
 # the model named by setupEM's script (written_with) in another folder
 other = os.path.join(folder, "models")
 out2 = os.path.join(other, "palace_model", "amp_v2_data", "output", "amp_v2")
@@ -45,6 +54,12 @@ dialog = CircuitDialog(portmap)
 check(dialog.snp.text.endswith("amp_v2_dc.s3p") and "with 0 Hz" in dialog.snp_hint.text,
       f"the dialog presets the result: {dialog.snp.text} | {dialog.snp_hint.text}")
 check(dialog.output.text.startswith(dialog.snp.text[:-4]), f"the output is named after it: {dialog.output.text}")
+check(dialog.fit_order() is None, "fit order: automatic")
+dialog.order.setCurrentIndex(2)
+check(dialog.fit_order() == 8, "fit order: 8 chosen")
+dialog.simulator.setCurrentIndex(3)
+check(not dialog.order.isEnabled(), "no fit order with the .sNp file itself")
+check(warning_first("a\nWARNING: b\nc").startswith("WARNING: b\n"), "the report's warning comes first")
 # the Python setupEM runs in: from its entry script, a wrapper that activates a venv, or next to setupEM(.exe)
 from klayout_em_export.circuit import has_snp2le, python_of
 venv = os.path.join(tempfile.mkdtemp(), "palace")

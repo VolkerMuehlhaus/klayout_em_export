@@ -86,6 +86,7 @@ modules only collect input and call the core.
 | `layernames.py` | An assembly's layer names: loads chiplet_xml_composer's `<name>.lyp` (told by a comment in the file) when `<name>.gds` is opened, in that tab only, never with several layouts in one tab. `stackup_file`: the `<name>.xml` saved with it. |
 | `circuit.py` | Create Circuit dialog; runs `tools/spice_wrapper.py`. |
 | `tools/spice_wrapper.py` | Port map + `.sNp` -> netlist with the PDK devices, per simulator. |
+| `tools/fit_stability.py` | Whether the circuit with an snp2le fit grows on its own in the time domain (numpy). |
 | `tools/make_icon.py` | Draws the EM Port tool icon. |
 
 ### Technologies
@@ -126,7 +127,7 @@ gds2palace stackup.
    pcell names, rules) stays in the technology module; `generic.py` shows the neutral versions.
 2. `tech/<name>_circuit.py`, plain Python: `NAME`, `PDK_LABEL`, `PDK_HINT`, `PDK_BROWSE_TITLE`, `LIBRARIES`,
    `SPECTRE_NOTE`, `VACASK_HEADER`, `pcell_of`, `lib_path`, `instantiate` (the subcircuit or model per device with
-   its terminal order).
+   its terminal order), `required_terminals` (the terminals `instantiate` needs a port for; optional).
 3. Add the name to `tech.TECHNOLOGIES`.
 4. A gds2palace stackup for the process, with a `REF_FOR_TRANSISTOR` sheet (layer 300) if devices are to be
    replaced.
@@ -235,6 +236,10 @@ resistor of its label value), 1 mH ties per net, 1 µF DC blocks when the `.sNp`
 | VACASK | snp2le equivalent circuit in VACASK format | no Touchstone import yet. PDK primitives are loaded from `.osdi` modules; the PDK libraries are found through `.vacaskrc.toml`. |
 | Xyce | `.sNp` via `YLIN` (default) or snp2le | `YLIN` works in harmonic balance only; in AC and DC Xyce 7.10 treats it as open. snp2le: its Xyce format (noiseless fit resistors as VCCS conductances) when `convert --help` offers it, else the ngspice format with `noisy=0` stripped (noise not valid). |
 | Spectre | `.sNp` via `nport` | untested (no license). |
+
+`main` calls `build` before the fits, so that a device without all its ports stops it at once. `equivalent_circuit`
+then runs snp2le per order (each in a temporary folder of its own), checks each fit with `fit_stability.growth`, and
+`_choose` picks one ([Fit order chosen by stability too](#fit-order-chosen-by-stability-too)).
 
 `tests/simulators/` runs the cascode in ngspice, VACASK and Xyce in the IIC-OSIC-TOOLS image.
 
@@ -374,6 +379,30 @@ Rejected or kept only as documented variants: ideal transformers for floating re
 patches tied to ground in the EM model (dropped), patches on the EPI (`doc/test_cascode_epi_tie`: no ties needed,
 but depends on substrate ties in the region and adds wire resistance). Reports: `doc/test_cascode_wrapper`,
 `doc/test_cascode_epi_tie`.
+
+### Fit order chosen by stability too
+
+A vector fit is stable by itself (its poles are) but not always passive, and a circuit of a non-passive model and passive
+parts can grow. snp2le enforces passivity by changing the residues; it can't change the constant term D, the value at
+infinite frequency. With many ports, D often has a singular value above 1. Checked with a 60 GHz power amplifier (13 ports,
+0 to 200 GHz, December 2026), 16 fits (orders 6 to 20, with and without the estimated port inductance), each in a Xyce
+transient of 1 ns without an input signal:
+
+- All 16 have D above 1 (1.09 to 13.4). 14 grew, two didn't: orders 8 and 10 of the `_dc` result (D 2.08 and 2.06). So
+  sigma_max does not tell which circuit grows, and a higher order does not help.
+- `fit_stability` sorts all 16 correctly: growth rates of 3e10 1/s and more for the 14, 1.8e8 and 7e8 1/s for the two. In
+  a transient of 40 ns, order 10 grew too, with 5.4e8 1/s. Harmonic balance converged with these two only.
+- The devices are simple passive elements in this check. A small-signal model of the npn gave the same sorting.
+- The estimated port inductance made it worse. gds2palace subtracts it from each port without port walls. Up to version
+  0.18.0 it used a formula for narrow strips. For the widest port (0.54 um long, 123 um wide) that is 5.0 pH; the exact
+  partial inductance of the strip is 0.003 pH, and the model has about 1 pH in series there. The rest is a negative
+  inductance: lossless, so sigma_max in the band stays below 1, but no passive circuit has it. With D limited to 0.98, the
+  residues fitted again and passivity enforced (order 10), the `_dc` result and the one with the exact inductance gave a
+  passive and stable model; the one with gds2palace's inductance did not.
+- Later versions of gds2palace use the exact formula. `_dc` stays the preset without port walls: a model keeps the script
+  of the gds2palace that wrote it, so a `_deembedded` file can still have the old values, and nothing in the file tells
+  which. The exact value is an estimate too (it knows no return path), and the fits with it were as unstable as those of
+  `_dc`.
 
 ### The Palace sweep starts at 0 Hz
 
@@ -580,12 +609,12 @@ sg13g2 technology (no SG13_dev library, no SG13 menu).
 | Stackup parser | `test_stackup_drift.py` (plain Python): z positions against gds2palace's `util_stackup_reader.py` for every stackup in the sibling repos `gds2palace_ihp_sg13g2` and `EMStudio` |
 | Ports | `test_ports.py`, `test_locate.py`, `test_numbering.py`, `test_portlayers.py`, `test_boundary.py`, `test_export_directions.py` (the exported GDS and the `.simcfg` have the same port settings: whole cell, box, selection, split region) |
 | Ground and nets | `test_ground.py`, `test_unconnected.py`, `test_density.py` (Fill Density Holes and Merge Metal: the rule, what is merged and what stays, exact geometry on the FMD layouts if present), `test_dummyfill.py` (Remove Dummy Fill: what is fill and what stays, vias and devices unchanged on the FMD layouts) |
-| Devices | `test_devices.py`, `test_mosfets.py`, `test_resistors.py`, `test_replaced_devices.py` (selection patches, ground voting, moved devices), `test_renamed_cells.py` (a device whose cell got another name), `test_region_devices.py` (replaced devices outside the region) (PDK needed) |
+| Devices | `test_devices.py`, `test_mosfets.py`, `test_resistors.py`, `test_replaced_devices.py` (selection patches, ground voting, moved devices), `test_renamed_cells.py` (a device whose cell got another name), `test_region_devices.py` (replaced devices outside the region), `test_cut_device.py` (a device that the region cuts) (PDK needed) |
 | Thermal panel | `test_panel_thermal.py`: the Thermal tab on the cascode: EM steps hidden, the heat sources with the export's layers, names from the LVS database or else the last export, a missing LVS database, the placeholder boundary and a chosen one, the EM region box (PDK and `lvs_cascode` needed) |
 | GUI pieces in batch | `test_panel.py`, `test_remove_region.py` (Remove Region with and without the edge ports, a split region; the region box deleted by hand: the panel refreshes instead of drawing ports on the old edge), `test_reopen.py` (stand-in view, own settings file), `test_open_with.py` (setupEM / EMStudio command line, which stale scripts are reported), `test_backup.py` (backup of the original layout: when, and when not), `test_panel_model.py` (the port table shows the ports of the settings file, and follows it), `test_panel_idle.py` (no checks for a layout without EM setup, Run Checks, a closed panel) |
 | Started programs, output names | `test_program_env.py` (setupEM, setupSim and Create Circuit's Python don't get the library folders of a KLayout like Door's, nor its certificate file on Windows, and don't start in its folder; the path cases on Linux only), `test_default_output.py` (names proposed for `<cell>.layout.room`, never the export of another layout) |
 | Technologies | `test_technology.py` (choice and generic fallback, SG13CMOS5L stackup, wrapper per port map technology) (PDK needed); `test_cmos5l.py`: SG13CMOS5L with its own PDK library, the MOSFET layout of `test_mosfets.py` plus resistors and the MOS capacitors and varactor (terminals with and without the pins' name properties), replacement, EM and thermal export, the capacitors' circuit lines |
-| Create Circuit | `test_circuit.py` (needs a Python with snp2le), `tests/simulators/` (Docker, Linux) |
+| Create Circuit | `test_circuit_defaults.py` (the preset result, the fit order field), `test_fit_choice.py` (which fit is taken, with a stand-in for snp2le; the stability check on circuits with a known growth rate), `test_pin_names.py` (pins, missing terminals, xschem files), `test_circuit.py` (needs a Python with snp2le), `tests/simulators/` (Docker, Linux) |
 | Physics checks | `tests/resistor_palace/` (Palace), `doc/test_cascode_wrapper`, `doc/test_cascode_epi_tie` |
 | Example exports | `run_cascode_export.py`, `run_cascode_epitie_export.py`, `run_mpa_core_export.py` (through `pipeline.export_em`, as the GUI) |
 | Round trip | `roundtrip/run_roundtrip.py` (plain Python with setupEM and gds2palace, not in `run_all.py`): gds2palace's rfcmim port wall example without its ports, through the CLI (region, ground, port wall ports, renumber, export), setupEM offscreen (`roundtrip/setupem_stage.py`: the example's settings, Create Model, every dialog recorded, only information allowed), and the model files against gds2palace's `tests/golden/rfcmim_boxwall.json` with its own `tests/example_runner.py` |

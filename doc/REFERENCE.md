@@ -81,6 +81,8 @@ summary; the arrow shows its details and buttons.
   - A terminal whose net (traced through the vias from its pin) holds only the device's own metal is reported as
     not connected to any wiring, in the Devices step and in the export dialog: it floats in the EM model, e.g. when
     the wiring to the device was cut.
+  - A replaced device with only some of its ports in the EM region (or the selection) is reported in the Devices step, in
+    the export dialog and in `export_checks` of the headless `status` and `export`: Create Circuit can't put it back.
   - Recognition uses the IHP PDK library (SG13G2 or SG13CMOS5L) loaded in KLayout. Without it, KLayout keeps the
     PDK cells as they were saved and lists them as `<defunct>SG13_dev.npn13G2`: the plug-in reads them like static
     device cells, with their saved geometry and stored pcell parameters (the label `Ae=...` if none are stored).
@@ -349,7 +351,7 @@ not in setupThermal's tables, also not with their temperature. Leave it on when 
 
 After the Palace run, **EM > Create Circuit from EM Result...** turns the result into a circuit with the
 PDK devices put back. Choose the port map (the last export's is preselected), the EM result (`<model>_dc.sNp`), the
-simulator, optionally the IHP PDK folder (`ihp-sg13g2`, the one with `libs.tech`; found from KLayout's installed PDK technology, `PDK_ROOT`/`PDK` or `IHP_PDK_ROOT` when not chosen before), and the Python with snp2le (by default the one setupEM runs in: the interpreter of its entry script, the venv a wrapper script activates, or the Python next to setupEM.exe; the hint says when snp2le is not installed there). The EM result is preset from the port map: the export's model in setupEM's folder, best first `_dc_deembedded`, `_dc`, `_deembedded`, the raw result (a split region: the joined result). The
+simulator, optionally the IHP PDK folder (`ihp-sg13g2`, the one with `libs.tech`; found from KLayout's installed PDK technology, `PDK_ROOT`/`PDK` or `IHP_PDK_ROOT` when not chosen before), and the Python with snp2le (by default the one setupEM runs in: the interpreter of its entry script, the venv a wrapper script activates, or the Python next to setupEM.exe; the hint says when snp2le is not installed there). The EM result is preset from the port map: the export's model in setupEM's folder, best first `_dc`, `_dc_deembedded`, the raw result, `_deembedded`; with port walls (gds2palace wrote `<model>_deembedding.json`) the calibrated ones first: `_dc_deembedded`, `_dc`, `_deembedded`, the raw result (a split region: the joined result). **Fit order**: automatic, or a fixed snp2le order (`--order`). The
 dialog runs `tools/spice_wrapper.py`, which also works on its own:
 
 ```bash
@@ -374,6 +376,16 @@ N-port), and VACASK cannot yet (Touchstone import is planned).
   to the 0 Hz point), with the EM structure's thermal noise (snp2le `--thermal-noise`, kT(I - S S^H) at its ports;
   the wrapper's `--no-thermal-noise` leaves it out). If snp2le cannot add it (the fit not strictly passive), the
   model is made without it and the netlist header notes that.
+- Fit order: 6, 10, 16, the lowest with an rms error of at most 5e-4 and at most 2e-3 of movement at 0 Hz whose circuit
+  does not grow in the time domain. If there is none, 8, 12 and 20 are tried too; then a stable fit with an rms error of up
+  to 2e-3 is taken, else the closest one of 6, 10, 16 with the note `UNSTABLE in the time domain` in the output and in the
+  netlist header. The note names the order that grows slowest if that is slower than 1e9 1/s.
+- The stability check (`tools/fit_stability.py`): the natural modes of the linear circuit of fit, wiring and stand-ins for
+  the devices (two terminals: 200 ohm, 1 and 5 kohm; more: 2.5, 5, 10 ohm in series with 200, 100, 50 fF between each two),
+  with 50 ohm at every pin, and with the pins that have a DC path held by an ideal source. Unstable: a mode grows faster
+  than 1e5 1/s. If it can't be made, the header says so.
+- A device needs a port for every terminal of its model (`required_terminals`). If one is missing, the wrapper stops before
+  the fit and names it.
 - Xyce: snp2le's Xyce format (`--format xyce`, snp2le 0.2.0 or newer, found through `snp2le convert
   --help`). An older snp2le gives its ngspice format with `noisy=0` removed: then the fit's resistors add noise that
   is not the structure's, and the header notes that noise results are not valid.
@@ -412,8 +424,8 @@ N-port), and VACASK cannot yet (Touchstone import is planned).
   (`gnd`) or one of the wrapper's own node names (`n<N>`, `e<N>`, `port<N>`) is not used. `--numbered-pins` names
   all pins `port<N>`. The pins are in the order of their port numbers, with or without names.
 - xschem (ngspice and Xyce; `--no-xschem` leaves them out): `<name>.sym`, a symbol with the subcircuit's pins in
-  their order, pins with "out" in the name on the right. Its `spice_sym_def` puts an `.include` of `<name>.cir`,
-  taken from the symbol's own folder, into the netlist. `<name>_tb.sch` is a starter testbench (symbol, a label
+  their order, pins with "out" in the name on the right. Its `spice_sym_def` puts an `.include` of `<name>.cir`
+  into the netlist: the full path if the file is there, else as xschem finds the symbol through its library path. `<name>_tb.sch` is a starter testbench (symbol, a label
   per pin, the `.lib` lines of the device kinds used with `$::SG13G2_MODELS`, an operating point); it is not
   overwritten when it exists. Checked with xschem 3.4 and ngspice-47 in the IIC-OSIC-TOOLS image 2026.11.
 - Subcircuit `<name>`: its pins are the ports that belong to no device (pads, bias inputs); each replaced device is

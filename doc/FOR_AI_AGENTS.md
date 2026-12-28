@@ -193,8 +193,13 @@ python tools/spice_wrapper.py core_em_portmap.json core_em_dc.s14p -o core.cir -
 - `spice_wrapper.py` is in the same `tools` folder as `em_cli.py`. It needs snp2le in the Python that runs it
   (`pip install snp2le`). Simulators: `ngspice`, `vacask`, `xyce`, `spectre`
   (Spectre not tested).
-- Give it the `_dc` result (with `_dc_deembedded` if the run de-embedded the ports). For a split region, the joined
-  result.
+- Give it the `_dc` result; `_dc_deembedded` only if the model has port walls. Without port walls, `_deembedded` means an
+  inductance estimated from the port size, far too large for wide ports in models of gds2palace 0.18.0 and older. For a
+  split region, the joined result.
+- Read its output. `WARNING: UNSTABLE in the time domain` means: good for DC, AC and S-parameters, not for transient or
+  harmonic balance. Tell the user. For harmonic balance, run it again with the `--order` that the warning names.
+- `export_checks` of `status` and `export` names a replaced device that the region cuts. Don't simulate such an export:
+  the circuit can't be made from it.
 - It writes `core.cir` (the subcircuit with the devices) and `core_le.cir` (the EM model as an equivalent circuit),
   and for ngspice and Xyce an xschem symbol and a starter testbench. The fit takes about a minute. Details:
   [Circuit wrapper](REFERENCE.md#circuit-wrapper-ngspice-vacask-xyce-spectre).

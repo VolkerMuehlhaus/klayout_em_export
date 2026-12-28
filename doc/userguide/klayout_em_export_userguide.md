@@ -42,7 +42,8 @@ Document version: 2026-12-27, plug-in version 0.10.0
     - [What is in the circuit](#what-is-in-the-circuit)
     - [Using it in your testbench](#using-it-in-your-testbench)
     - [Using it in xschem](#using-it-in-xschem)
-    - [Fit order, noise and Xyce](#fit-order-noise-and-xyce)
+    - [Fit order and stability](#fit-order-and-stability)
+    - [Noise and Xyce](#noise-and-xyce)
 13. [The cascode example: results](#the-cascode-example-results)
 
 **Thermal**
@@ -711,9 +712,12 @@ of gds2palace). After the run, `combine_snp` writes the S-parameter files, for t
 ![The Create Circuit dialog](images/13_circuit_dialog.png)
 
 1. **Port map**: the export's `_portmap.json` (the last export of this layout is filled in).
-2. **EM result**: the Palace result, preferably with the 0 Hz point. Preset from the export: the calibrated
-   `_dc_deembedded.sNp` if there is one, else `_dc.sNp`, `_deembedded.sNp` or the raw result; the hint says which.
-3. **Simulator**: see the table below.
+2. **EM result**: the Palace result, preferably with the 0 Hz point. Preset from the export: `_dc.sNp`, or with port
+   walls the calibrated `_dc_deembedded.sNp`; the hint says which. Without port walls, don't use the `_deembedded`
+   files here: they have an inductance subtracted that is only estimated from the size of each port. With gds2palace
+   0.18.0 and older, it is far too large for ports much wider than long, and then no stable equivalent circuit exists.
+3. **Simulator**: see the table below. **Fit order**: leave it on automatic
+   ([Fit order and stability](#fit-order-and-stability)).
 4. **IHP PDK** (optional): the `ihp-sg13g2` or `ihp-sg13cmos5l` folder inside IHP-Open-PDK, the one that contains
    `libs.tech`. Then the model library lines in the circuit file point to it. The dialog fills it in: your last
    choice, else the PDK that KLayout has installed (the hint says where it was found), else `PDK_ROOT`/`PDK`. Browse
@@ -747,6 +751,9 @@ For the snp2le choices you get two files: the circuit (`..._ngspice.cir`) and th
   of the bias.
 - **"the port map has no signal layers (older export)":** export again with the current plug-in.
 - **snp2le not found:** choose the Python of the environment where snp2le is installed.
+- **"these devices do not have all their ports in the EM model":** the EM region cut the device, or one of its ports has
+  no complete settings. Enlarge the region so that it holds the whole device, then export and simulate again.
+- **"UNSTABLE in the time domain":** see [Fit order and stability](#fit-order-and-stability).
 
 ### What is in the circuit
 
@@ -811,7 +818,8 @@ For ngspice and Xyce, Create Circuit also writes two files for [xschem](https://
 circuit:
 
 - `<name>.sym`: a symbol of the circuit, with one pin per net name. It carries the include of the circuit file, so
-  you only place the symbol: there is nothing to add to the netlist by hand.
+  you only place the symbol: there is nothing to add to the netlist by hand. The include has the full path of the
+  circuit file: if you move the files, create the circuit again.
 - `<name>_tb.sch`: a starter testbench with the symbol, a label at each pin, the PDK's model library and an
   operating point analysis. Open it, add your sources and loads, and extend the commands. It is written once: when
   you create the circuit again, your testbench is kept and only the symbol and the circuit are replaced.
@@ -838,12 +846,31 @@ s21_100g            =  7.91200e+00
 The model library lines come from the testbench here (`.lib $::SG13G2_MODELS/...`). If you gave Create Circuit the
 PDK folder, the circuit file has them too: remove them in one of the two places.
 
-### Fit order, noise and Xyce
+### Fit order and stability
 
-**Fit order:** Create Circuit starts with a small equivalent circuit (snp2le order 6) and makes it larger (order 10,
+Create Circuit starts with a small equivalent circuit (snp2le order 6) and makes it larger (order 10,
 then 16) when the fit is not close enough: when its error over all S-parameters is too large, or when the fit had to
 be moved much to meet the 0 Hz point, a sign of a poor fit at low frequencies. The result says which order it used.
 More ports usually need a higher order; a larger circuit simulates a little slower.
+
+**Stability:** an equivalent circuit follows the S-parameters up to the highest simulated frequency. Above it, nothing
+in the data says how it should behave, and it can give out more power than it takes in. AC and S-parameter results
+don't show this, but a transient or harmonic balance simulation can grow without any input signal. Create Circuit
+checks each fit for this, with simple passive elements in place of your devices, and prefers a stable one. If no order
+is both close and stable, the result and the header of the circuit file say **UNSTABLE in the time domain**:
+
+- For DC, AC and S-parameters, use the circuit as it is.
+- For harmonic balance, choose the order that the warning names in the **Fit order** field and create the circuit again,
+  under another name. It is less close, so compare its S-parameters with the first one. Example: a 60 GHz power
+  amplifier with 13 ports. The automatic choice, order 16, was accurate but failed in harmonic balance; orders 8 and 10
+  worked, with 0.3 to 0.5 dB less gain than the S-parameters give.
+- A long transient simulation is not safe with such a circuit: without an input signal, the outputs must stay at their
+  operating point.
+- If you chose a `_deembedded` file without port walls, use the one without `_deembedded`.
+
+The check does not replace a stability analysis of your amplifier with its real transistors.
+
+### Noise and Xyce
 
 **Noise:** the equivalent circuit carries the thermal noise of the EM structure, the noise its losses really produce
 (snp2le's thermal noise option). Without it, a noise figure misses the loss of the EM structure: in the cascode
@@ -1447,6 +1474,9 @@ Check both before the export.
 | This layout has not been exported yet | Open in setupEM or setupSim needs an export first | press Export for EM... |
 | no 0 Hz point in the .sNp | the EM result has no DC point | start the sweep at 0 Hz ([Frequencies: start at 0](#frequencies-start-at-0)) |
 | the port map has no signal layers (older export) | the export was made with an older plug-in | export again with the current plug-in |
+| only ... is exported, ... is not. Create Circuit can't put this device back | the region cuts a replaced device | enlarge the region so that it holds all ports of the device |
+| these devices do not have all their ports in the EM model | as above, found after the simulation | enlarge the region, then export and simulate again |
+| UNSTABLE in the time domain | the equivalent circuit can grow on its own in transient and harmonic balance | [Fit order and stability](#fit-order-and-stability) |
 | snp2le not found | the chosen Python has no snp2le | choose the Python of the environment where snp2le is installed |
 
 ### Thermal

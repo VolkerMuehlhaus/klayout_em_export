@@ -68,13 +68,34 @@ check(spice_wrapper.build(old, 15, False, "cascode").pins == ["port1", "port2", 
 blocked = spice_wrapper.build(portmap, 15, True, "cascode")
 check(("C", "Cdc1", "Cas_out", "e1", "1u") in blocked.items, "DC blocks use the pin names too")
 
+# a device with only some of its ports in the EM model (cut by the region, or a port without settings): a clear message,
+# before any fit
+def refused(change):
+    changed = json.loads(json.dumps(portmap))
+    change(changed)
+    n = sum(1 for r in changed["ports"] if r["in_simcfg"])
+    try:
+        spice_wrapper.build(changed, n, False, "cascode")
+    except SystemExit as e:
+        return str(e)
+    return ""
+
+
+first = next(r for r in portmap["ports"] if r.get("terminal") == "E")
+text = refused(lambda pm: pm["ports"].remove(next(r for r in pm["ports"] if r["port"] == first["port"])))
+check(first["device"] in text and "no port for E" in text and "Enlarge the EM region" in text, f"no emitter port: {text}")
+text = refused(lambda pm: next(r for r in pm["ports"] if r["port"] == first["port"]).update(in_simcfg=False))
+check(f"E (layout port {first['layout_port']} has no complete settings)" in text, f"emitter port not simulated: {text}")
+
 # xschem: the symbol's pins in the subcircuit's order, the include of the circuit file, the starter testbench
 symbol, position = spice_wrapper.xschem_symbol(circuit, os.path.join("some", "folder", "cascode.cir"))
 boxes = [line.split("name=")[1].split()[0] for line in symbol.splitlines() if line.startswith("B 5 ")]
 check(boxes == circuit.pins, f"symbol pins in the subcircuit's order: {boxes}")
 check("type=subcircuit" in symbol and 'format="@name @pinlist @symname"' in symbol, "a subcircuit symbol")
-check("spice_sym_def=" in symbol and "abs_sym_path" in symbol and " cascode.cir])" in symbol and "some" not in symbol,
-      "the symbol includes the circuit file from its own folder, without a fixed path")
+full = os.path.abspath(os.path.join("some", "folder", "cascode.cir")).replace("\\", "/")
+check("spice_sym_def=" in symbol and f"[glob -nocomplain {full}]" in symbol,
+      "the symbol includes the circuit file by its full path: xschem started in any folder finds it")
+check("abs_sym_path" in symbol and " cascode.cir]] 0])" in symbol, "else from the symbol's own folder")
 check(position["Cas_out"][2] == 1 and position["Cas_in"][2] == -1 and position["Cas_Bias"][2] == -1,
       "pins with 'out' in the name on the right, the others on the left")
 check(spice_wrapper.xschem_sides(["a", "b", "c"]) == (["a", "b"], ["c"]), "no 'out' pin: second half on the right")

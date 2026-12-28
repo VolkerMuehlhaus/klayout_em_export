@@ -19,7 +19,7 @@ import pya
 
 from .connectivity import wiring
 from .locate import create_layers, free_port_layers, next_port_layer
-from .ports import DEVICE_INFO_KEY, DEVICE_KEY, PROP_KEY, PortSettings, device_info
+from .ports import DEVICE_INFO_KEY, DEVICE_KEY, PROP_KEY, PortSettings, device_info, device_of
 from .stackup import find_layer as layer_index, split_key
 from .tech import for_layout
 
@@ -364,6 +364,32 @@ def unreplace(view, cell, ids=None):
 def devices_in(devices, clip):
     """The devices that reach into clip (Box, dbu), the region; None: all."""
     return list(devices) if clip is None else [d for d in devices if d.bbox.overlaps(clip)]
+
+
+def cut_devices(devices, ports):
+    """[(device, {terminal: port number}, [missing terminals])] of the replaced devices that have some of their ports
+    among ports ({layer: Port}, those of the region or the selection) but not all: Create Circuit can't put such a
+    device back, and the EM model cuts its wiring. Devices without any port there are left out: they are outside."""
+    inside = {}
+    for port in ports.values():
+        tag = device_of(port)
+        if tag is not None:
+            inside.setdefault(tag[0], {})[tag[1]] = port.number
+    out = []
+    for device in devices:
+        present = inside.get(device.id)
+        missing = sorted(set(device.terminals) - set(present or ()))
+        if device.replaced and present and missing:
+            out.append((device, present, missing))
+    return out
+
+
+def cut_device_text(device, present, missing):
+    """The warning for one entry of cut_devices."""
+    there = ", ".join(f"{t} (port {n})" for t, n in sorted(present.items()))
+    return (f"{device.pcell} {device.id.split('@')[0]}: only {there} is exported, {', '.join(missing)} is not. Create "
+            "Circuit can't put this device back: enlarge the EM region so that it holds all ports of the device, or "
+            "leave the device out")
 
 
 def unconnected_terminals(layout, devices, check):

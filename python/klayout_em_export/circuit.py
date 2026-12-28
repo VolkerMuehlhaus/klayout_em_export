@@ -23,6 +23,8 @@ CHOICES = (("ngspice, EM model by snp2le", "ngspice", "fit"),
            ("Xyce, EM model by snp2le", "xyce", "fit"),
            ("Xyce, the .sNp file (YLIN: harmonic balance only)", "xyce", "snp"),
            ("Spectre, the .sNp file (nport)", "spectre", "snp"))
+# the fit order: automatic, or one of these (snp2le --order)
+ORDERS = (6, 8, 10, 12, 14, 16, 18, 20)
 EXTENSION = {"ngspice": ".cir", "vacask": ".inc", "xyce": ".cir", "spectre": ".scs"}
 
 
@@ -110,13 +112,29 @@ def find_pdk(circuit_tech, layout_technology=None):
     return "", ""
 
 
-RESULT_KINDS = ("_dc_deembedded", "_dc", "_deembedded", "")     # preferred first: calibrated, with the 0 Hz point
+# The kinds of result, preferred first; the 0 Hz point matters most. "_deembedded" means two things: with port walls, the
+# ports are calibrated (the wall's gap and feed line are taken out: use it), else an inductance estimated from each port's
+# size is subtracted (use the plain result: up to gds2palace 0.18.0 the estimate was far too large for wide ports, and no
+# passive equivalent circuit exists then).
+RESULT_KINDS = ("_dc", "_dc_deembedded", "", "_deembedded")
+RESULT_KINDS_CALIBRATED = ("_dc_deembedded", "_dc", "_deembedded", "")
+
+
+def is_calibrated(snp):
+    """Whether a _deembedded result comes from port walls: gds2palace writes <name>_deembedding.json only then. A split
+    region's joined result is made of calibrated pieces and has no plain result next to it."""
+    base = os.path.splitext(snp)[0]
+    if not base.endswith("_deembedded"):
+        return False
+    base = base[:-len("_deembedded")]
+    return os.path.isfile(base + "_deembedding.json") or not os.path.isfile(base + os.path.splitext(snp)[1])
 
 
 def default_snp(portmap):
     """(path, kind) of the EM result of the export a port map belongs to, where setupEM puts it:
     <sim_path>/palace_model/<model>_data/output/<model>/<model><kind>.sNp, the model and folder from the export's
-    .simcfg (setupEM's model script, if it wrote the file, names the model). The best kind first (RESULT_KINDS);
+    .simcfg (setupEM's model script, if it wrote the file, names the model). The best kind first (RESULT_KINDS, with
+    port walls RESULT_KINDS_CALIBRATED);
     ("", "") if there is none. A split region's .simcfg gives the joined result, which is written there too."""
     if not portmap or not portmap.endswith("_portmap.json"):
         return "", ""
@@ -142,7 +160,8 @@ def default_snp(portmap):
         if not os.path.isdir(out):
             continue
         files = os.listdir(out)
-        for kind in RESULT_KINDS:
+        walls = any(os.path.isfile(os.path.join(out, f"{name}{dc}_deembedding.json")) for dc in ("", "_dc"))
+        for kind in RESULT_KINDS_CALIBRATED if walls else RESULT_KINDS:
             pattern = re.compile(re.escape(name + kind) + r"\.s\d+p$", re.IGNORECASE)
             match = sorted(f for f in files if pattern.match(f))
             if match:
@@ -168,7 +187,7 @@ def portmap_technology(path):
         return tech.load_circuit(tech.PORTMAP_DEFAULT)
 
 
-def run_wrapper(python, portmap, snp, output, simulator, em, pdk):
+def run_wrapper(python, portmap, snp, output, simulator, em, pdk, order=None):
     """(ok, report) of tools/spice_wrapper.py. It runs in its own folder: "python -m snp2le" looks for modules in the
     current folder first, so not in a folder of the user, and not in KLayout's."""
     # relative paths no longer fit there; an empty one stays empty, and a python without a folder is found on the PATH
@@ -179,6 +198,8 @@ def run_wrapper(python, portmap, snp, output, simulator, em, pdk):
     command = [python, WRAPPER, portmap, snp, "-o", output, "--simulator", simulator, "--em", em]
     if pdk:
         command += ["--pdk", pdk]
+    if order and em == "fit":
+        command += ["--order", str(order)]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         result = subprocess.run(command, capture_output=True, text=True, env=gui.program_env(), timeout=900,
@@ -187,6 +208,13 @@ def run_wrapper(python, portmap, snp, output, simulator, em, pdk):
         return False, f"Failed to run {python}:\n{e}"
     report = (result.stdout + result.stderr).strip()
     return result.returncode == 0 and os.path.isfile(output), report
+
+
+def warning_first(report):
+    """The wrapper's report with its WARNING lines first."""
+    lines = report.splitlines()
+    warnings = [line for line in lines if line.startswith("WARNING:")]
+    return "\n".join(warnings + [""] + [line for line in lines if line not in warnings])
 
 
 class CircuitDialog(pya.QDialog):
@@ -208,6 +236,13 @@ class CircuitDialog(pya.QDialog):
         self.simulator.setCurrentIndex(min(int(self.settings.get("circuit_choice", 0)), len(CHOICES) - 1))
         self.simulator.currentIndexChanged += lambda index: self._update_output()
         gui.add_form_row(self, form, "Simulator", self.simulator)
+        self.order = pya.QComboBox()
+        for label in ("automatic", *map(str, ORDERS)):
+            self.order.addItem(label)
+        self.order.setToolTip("snp2le's fit order. Automatic: the lowest order that is close to the S-parameters and "
+                              "stable in the time domain. If the report names another order for transient or harmonic "
+                              "balance, choose it here.")
+        gui.add_form_row(self, form, "Fit order", self.order)
         self.pdk_label, self.pdk_hint = pya.QLabel(), pya.QLabel()
         self._snp_chosen = False
         self.layout_technology = layout_technology
@@ -249,10 +284,18 @@ class CircuitDialog(pya.QDialog):
         if not self._output_edited:
             _, simulator, em = self.choice()
             self.output.setText(default_output(self.snp.text, simulator, em))
+        self.order.setEnabled(self.choice()[2] == "fit")
+
+    def fit_order(self):
+        """The chosen fit order, None: automatic."""
+        return (None, *ORDERS)[self.order.currentIndex]
 
     SNP_HINT = "The Palace result, preferably the _dc.sNp file (sweep started at 0 Hz)."
-    KIND_TEXT = {"_dc_deembedded": "calibrated, with 0 Hz", "_dc": "with 0 Hz, not de-embedded",
-                 "_deembedded": "calibrated, without 0 Hz: the DC point is extrapolated by snp2le", "": "raw result"}
+    ESTIMATED_HINT = ("This file has an estimated port inductance subtracted, it is not calibrated by port walls. The file "
+                      "without _deembedded is safer: its equivalent circuit is more likely to be stable.")
+    KIND_TEXT = {"_dc_deembedded": "with 0 Hz, ports de-embedded", "_dc": "with 0 Hz, ports not de-embedded",
+                 "_deembedded": "ports de-embedded, without 0 Hz: the DC point is extrapolated by snp2le",
+                 "": "raw result, without 0 Hz: the DC point is extrapolated by snp2le"}
 
     def _fill_snp(self, replace=False):
         """The export's EM result (default_snp), unless one is chosen already."""
@@ -282,7 +325,8 @@ class CircuitDialog(pya.QDialog):
         if path:
             self.snp.setText(path)
             self._snp_chosen = True
-            self.snp_hint.setText(self.SNP_HINT)
+            self.snp_hint.setText(self.ESTIMATED_HINT if "_deembedded." in os.path.basename(path)
+                                  and not is_calibrated(path) else self.SNP_HINT)
             self._update_output()
 
     def _update_pdk_labels(self, found_by=None):
@@ -378,8 +422,12 @@ def create_circuit():
                     circuit_choice=dialog.simulator.currentIndex)
     gui._save_settings(settings)
     ok, report = run_wrapper(dialog.python.text, dialog.portmap.text, dialog.snp.text, dialog.output.text,
-                             simulator, em, dialog.pdk.text)
-    if ok:
+                             simulator, em, dialog.pdk.text, dialog.fit_order())
+    if ok and "UNSTABLE" in report:
+        gui._status(f"Circuit for {simulator}, not stable in the time domain: {dialog.output.text}", 10)
+        pya.MessageBox.warning("Create Circuit", f"Wrote {dialog.output.text} ({label}), but read the warning.\n\n"
+                                                 f"{warning_first(report)}", pya.MessageBox.Ok)
+    elif ok:
         gui._status(f"Circuit for {simulator}: {dialog.output.text}", 10)
         pya.MessageBox.info("Create Circuit", f"Wrote {dialog.output.text} ({label}).\n\n{report}", pya.MessageBox.Ok)
     else:

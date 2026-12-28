@@ -611,8 +611,8 @@ class EMPanel(pya.QWidget):
             self.devices_detail.setText(IDLE_DETAIL)
             self.devices_detail.setVisible(True)
             return
-        from .devices import (REF_NAME, devices_in, missing_library_note, orphaned_tags, replaced_elsewhere_tags,
-                              touching_patches, unconnected_terminals)
+        from .devices import (REF_NAME, cut_device_text, cut_devices, devices_in, missing_library_note, orphaned_tags,
+                              replaced_elsewhere_tags, touching_patches, unconnected_terminals)
         in_cell, unknown = gui.find_layout_devices(layout, cell, stackup)
         devices = devices_in(in_cell, clip)
         capacitor_pcells = getattr(technology, "CAPACITOR_PCELLS", {})
@@ -632,6 +632,7 @@ class EMPanel(pya.QWidget):
                             "replacement is for Palace, with a gds2palace stackup)")
         touching = touching_patches(layout, cell, stackup)
         loose = unconnected_terminals(layout, devices, self.result) if self.result is not None else []
+        cut = [] if clip is None else cut_devices(devices, collect_ports(layout, cell, clip, stackup=stackup))
         orphans = orphaned_tags(layout, cell, in_cell)      # a device outside the region is still there
         # an assembly of dies: the dies' device ports come from their own EM exports, with the devices' info
         from_dies = (replaced_elsewhere_tags(layout, cell, in_cell)
@@ -648,6 +649,7 @@ class EMPanel(pya.QWidget):
             return
         lines += [f"{t} of {d.pcell} {d.id.split('@')[0]} is not connected to any wiring (floats in the EM model)"
                   for d, t in loose]
+        lines += [cut_device_text(*c) for c in cut]
         lines += [f"REF patches of {a.split('@')[0]} and {b.split('@')[0]} touch: one shared reference"
                   for a, b in touching]
         lines += [f"ports {', '.join(str(n) for _, n in sorted(p.items())) or '(none)'} and the REF patch of "
@@ -681,14 +683,16 @@ class EMPanel(pya.QWidget):
             parts.append(f"{len(touching)} pair(s) of REF patches touch")
         if loose:
             parts.append(f"{len(loose)} terminal(s) not connected")
+        if cut:
+            parts.append(f"{len(cut)} cut by the region")
         if orphans:
             parts.append(f"ports of {len(orphans)} device(s) no longer there")
         if no_ref:
             parts.append(f"stackup has no {REF_NAME}")
         # an unreplaced resistor is a warning too: its sheet in the EM model lacks the PDK's width offset and contact
         # end resistance, so its R is too low (Palace: rhigh and rppd by 9 to 13 %, see tests/resistor_palace)
-        state = (OK if all(d.replaced for d in devices) and not unknown and not touching and not loose and not orphans
-                 and not library_note else WARN)
+        state = (OK if all(d.replaced for d in devices) and not unknown and not touching and not loose and not cut
+                 and not orphans and not library_note else WARN)
         if clip is not None and parts and (transistors or resistors or capacitors):
             parts[0] = "in the region: " + parts[0]
         self.devices_step.set(state, ", ".join(parts))
