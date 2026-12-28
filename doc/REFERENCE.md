@@ -426,8 +426,10 @@ N-port), and VACASK cannot yet (Touchstone import is planned).
 - xschem (ngspice and Xyce; `--no-xschem` leaves them out): `<name>.sym`, a symbol with the subcircuit's pins in
   their order, pins with "out" in the name on the right. Its `spice_sym_def` puts an `.include` of `<name>.cir`
   into the netlist: the full path if the file is there, else as xschem finds the symbol through its library path. `<name>_tb.sch` is a starter testbench (symbol, a label
-  per pin, the `.lib` lines of the device kinds used with `$::SG13G2_MODELS`, an operating point); it is not
-  overwritten when it exists. Checked with xschem 3.4 and ngspice-47 in the IIC-OSIC-TOOLS image 2026.11.
+  per pin, an operating point). It finds the symbol in the same way: by the full path, else by its name. Only without a
+  PDK folder it has the `.lib` lines of the device kinds used, with `$::SG13G2_MODELS` from the PDK's `xschemrc`; else
+  the circuit file loads them. It is not overwritten when it exists. Checked with xschem 3.4 and ngspice-47 in the
+  IIC-OSIC-TOOLS image 2026.11.
 - Subcircuit `<name>`: its pins are the ports that belong to no device (pads, bias inputs); each replaced device is
   an instance of its PDK model (npn13G2 with Nx, le, we; MOSFETs with w, l, ng; resistors with w, l), its substrate or
   bulk pin to ground (pmos: to its source). A resistor from a static Cadence cell has no parameters: an ideal resistor

@@ -49,6 +49,12 @@ dialog and the headless commands now name the device and the missing terminal be
   the fit and names the device and its missing terminals.
 - The xschem symbol didn't find its circuit file when xschem was started in another folder, for example from Door. The
   symbol now has the full path. If you move the files, create the circuit again.
+- The starter testbench had the same problem with its symbol: opened from Door, the netlist had no circuit. It now has the
+  symbol's full path too.
+- In Door, the starter testbench for Xyce stopped with "Unrecognized line", because the line with the PDK's model library
+  only works with the PDK's own xschem settings. The testbench has this line only if you give Create Circuit no PDK
+  folder; else the circuit file loads the library. Create Circuit keeps a testbench that is there already: to get the new
+  one, delete or rename the old one first.
 
 ## 0.10.0 (27 December 2026)
 

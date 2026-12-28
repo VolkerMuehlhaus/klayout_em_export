@@ -99,11 +99,18 @@ check("abs_sym_path" in symbol and " cascode.cir]] 0])" in symbol, "else from th
 check(position["Cas_out"][2] == 1 and position["Cas_in"][2] == -1 and position["Cas_Bias"][2] == -1,
       "pins with 'out' in the name on the right, the others on the left")
 check(spice_wrapper.xschem_sides(["a", "b", "c"]) == (["a", "b"], ["c"]), "no 'out' pin: second half on the right")
-testbench = spice_wrapper.xschem_testbench(circuit, "cascode.sym", position, "ngspice")
-check("C {cascode.sym} 0 0 0 0 {name=x1}" in testbench, "the testbench places the symbol")
+symbol_file = os.path.join("some", "folder", "cascode.sym")
+testbench = spice_wrapper.xschem_testbench(circuit, symbol_file, position, "ngspice")
+full = os.path.abspath(symbol_file).replace("\\", "/")
+check(f"C {{tcleval([lindex [concat [glob -nocomplain {full}] cascode.sym] 0])}} 0 0 0 0 {{name=x1}}" in testbench,
+      "the testbench places the symbol by its full path, else by its name")
 check(all(f"lab={pin}}}" in testbench for pin in circuit.pins), "a label at each pin")
 check(".lib $::SG13G2_MODELS/cornerHBT.lib hbt_typ" in testbench and "cornerRES" not in testbench,
-      "the model library of the device kinds used")
+      "without a PDK folder: the model library of the device kinds used")
+for sim in ("ngspice", "xyce"):
+    with_pdk = spice_wrapper.xschem_testbench(circuit, symbol_file, position, sim, "/pdk/ihp-sg13g2")
+    check("SG13G2_MODELS" not in with_pdk and "name=MODEL" not in with_pdk and "code_shown.sym" in with_pdk,
+          f"{sim}, with a PDK folder: no model library, the circuit file loads it")
 check("print v(Cas_out) v(Cas_in) v(Cas_Bias)" in testbench, "an operating point that prints the pin voltages")
 
 print("FAILED: " + "; ".join(failed) if failed else "all passed")

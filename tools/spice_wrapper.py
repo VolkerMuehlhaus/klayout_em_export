@@ -558,10 +558,14 @@ def xschem_symbol(c, netlist_file):
     return "\n".join(out), position
 
 
-def xschem_testbench(c, symbol_file, position, simulator):
-    """A starter testbench for xschem: the symbol with a named label at each pin, the PDK's model libraries and an
-    operating point analysis. The designer adds sources and loads."""
-    name = os.path.basename(symbol_file)
+def xschem_testbench(c, symbol_file, position, simulator, pdk=""):
+    """A starter testbench for xschem: the symbol with a named label at each pin and an operating point analysis. The
+    designer adds sources and loads. The symbol by its full path if it is there, else by its name, as in xschem_symbol:
+    Door starts xschem in a folder of its own. The PDK's model libraries only without a PDK folder: with it, the circuit
+    file loads them, and $::SG13G2_MODELS is only known with the PDK's xschemrc (else the line becomes a "?", an error
+    in Xyce)."""
+    full = os.path.abspath(symbol_file).replace("\\", "/")
+    symbol = f"tcleval([lindex [concat [glob -nocomplain {full}] {os.path.basename(full)}] 0])"
     models = "\n".join(f".lib $::SG13G2_MODELS{'_XYCE' if simulator == 'xyce' else ''}/{c.tech.LIBRARIES[kind][0]} "
                        f"{c.tech.LIBRARIES[kind][1]}" for kind in sorted(c.kinds))
     out = [XSCHEM_HEADER + "K {}", "V {}", "S {}", "E {}",
@@ -569,14 +573,15 @@ def xschem_testbench(c, symbol_file, position, simulator):
            "-300 -260 0 0 0.4 0.4 {}",
            "T {Add your sources and loads at the pins, and your analysis to the commands below.} "
            "-300 -220 0 0 0.3 0.3 {}",
-           f"C {{{name}}} 0 0 0 0 {{name=x1}}"]
+           f"C {{{symbol}}} 0 0 0 0 {{name=x1}}"]
     for i, pin in enumerate(c.pins, start=1):
         x, y, side = position[pin]
         out.append(f"C {{devices/lab_pin.sym}} {x} {y} 0 {1 if side > 0 else 0} "
                    f"{{name=p{i} sig_type=std_logic lab={pin}}}")
-    out += ["C {devices/code_shown.sym} -300 160 0 0 {name=MODEL only_toplevel=true",
-            'format="tcleval( @value )"', 'value="', models, '"}',
-            "C {devices/code_shown.sym} 200 160 0 0 {name=" + ("XYCE" if simulator == "xyce" else "NGSPICE")
+    if not pdk:
+        out += ["C {devices/code_shown.sym} -300 160 0 0 {name=MODEL only_toplevel=true",
+                'format="tcleval( @value )"', 'value="', models, '"}']
+    out += ["C {devices/code_shown.sym} 200 160 0 0 {name=" + ("XYCE" if simulator == "xyce" else "NGSPICE")
             + " only_toplevel=true", 'value="',
             ".op" if simulator == "xyce" else ".control\nop\nprint " + " ".join(f"v({pin})" for pin in c.pins) + "\n.endc",
             '"}', ""]
@@ -656,7 +661,7 @@ def main():
         testbench = os.path.join(folder, name + "_tb.sch")
         kept = os.path.exists(testbench)
         if not kept:
-            open(testbench, "w").write(xschem_testbench(c, symbol_file, position, sim))
+            open(testbench, "w").write(xschem_testbench(c, symbol_file, position, sim, args.pdk))
         print("xschem: wrote the symbol", symbol_file, "and",
               f"kept your testbench {testbench}" if kept else f"the starter testbench {testbench}")
 
