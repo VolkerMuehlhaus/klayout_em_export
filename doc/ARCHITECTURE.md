@@ -404,6 +404,13 @@ transient of 1 ns without an input signal:
   which. The exact value is an estimate too (it knows no return path), and the fits with it were as unstable as those of
   `_dc`.
 
+### The circuit goes next to the port map
+
+Create Circuit proposes the port map's folder, not the one of the EM result (until 0.10.0). The result folder
+(`palace_model/<model>_data/output/<model>`) belongs to the run: before a new run, setupEM offers to delete it, with
+"Delete" as the default. Circuit, symbol and testbench are part of the design, and the symbol has the circuit's full path.
+In a design environment with one folder per cell, for example Door, the port map's folder is the cell's folder.
+
 ### The Palace sweep starts at 0 Hz
 
 With `fstart = 0`, gds2palace simulates two low frequencies, normally 10 MHz and 20 MHz (higher for a mesh finer

@@ -7,7 +7,7 @@ import sys
 import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pya  # noqa: F401
-from klayout_em_export.circuit import default_snp, is_calibrated, warning_first
+from klayout_em_export.circuit import default_output, default_snp, is_calibrated, warning_first
 
 failures = []
 
@@ -53,7 +53,25 @@ from klayout_em_export.circuit import CircuitDialog
 dialog = CircuitDialog(portmap)
 check(dialog.snp.text.endswith("amp_v2_dc.s3p") and "with 0 Hz" in dialog.snp_hint.text,
       f"the dialog presets the result: {dialog.snp.text} | {dialog.snp_hint.text}")
-check(dialog.output.text.startswith(dialog.snp.text[:-4]), f"the output is named after it: {dialog.output.text}")
+_, simulator, em = dialog.choice()
+proposed = os.path.basename(default_output("amp_v2_dc.s3p", simulator, em))
+check(os.path.basename(dialog.output.text) == proposed and proposed.startswith("amp_v2_dc_"),
+      f"the output is named after it: {dialog.output.text}")
+check(os.path.samefile(os.path.dirname(dialog.output.text), folder),
+      f"the output is next to the port map, not in the result folder: {dialog.output.text}")
+check(default_output("r/a_dc.s3p", "ngspice", "fit", os.path.join(folder, "no_portmap.json")) == "r/a_dc_ngspice.cir",
+      "without a port map: next to the EM result")
+# another port map moves the proposal, unless the designer chose the output
+moved = os.path.join(tempfile.mkdtemp(), "amp_em_portmap.json")
+open(moved, "w").write("{}")
+dialog.portmap.setText(moved)
+dialog._update_output()
+check(os.path.samefile(os.path.dirname(dialog.output.text), os.path.dirname(moved)), "the output follows the port map")
+dialog.output.setText("mine.cir")
+dialog._output_edited = True
+dialog.portmap.setText(portmap)
+dialog._update_output()
+check(dialog.output.text == "mine.cir", "a chosen output stays")
 check(dialog.fit_order() is None, "fit order: automatic")
 dialog.order.setCurrentIndex(2)
 check(dialog.fit_order() == 8, "fit order: 8 chosen")

@@ -722,7 +722,8 @@ of gds2palace). After the run, `combine_snp` writes the S-parameter files, for t
    `libs.tech`. Then the model library lines in the circuit file point to it. The dialog fills it in: your last
    choice, else the PDK that KLayout has installed (the hint says where it was found), else `PDK_ROOT`/`PDK`. Browse
    accepts any level: the IHP-Open-PDK folder or a folder inside the PDK leads to the right one.
-5. **Output**: the circuit file (proposed from the result's name).
+5. **Output**: the circuit file. The dialog proposes the folder of the port map and a name made from the EM result. Don't
+   use the folder of the EM result: setupEM can delete it before a new run.
 6. **Python**: a Python with snp2le, preset to the one setupEM runs in; the hint says when snp2le is not installed
    there.
 7. Press **Create**.

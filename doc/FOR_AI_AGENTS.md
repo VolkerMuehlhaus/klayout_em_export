@@ -203,6 +203,8 @@ python tools/spice_wrapper.py core_em_portmap.json core_em_dc.s14p -o core.cir -
 - It writes `core.cir` (the subcircuit with the devices) and `core_le.cir` (the EM model as an equivalent circuit),
   and for ngspice and Xyce an xschem symbol and a starter testbench. The fit takes about a minute. Details:
   [Circuit wrapper](REFERENCE.md#circuit-wrapper-ngspice-vacask-xyce-spectre).
+- Without `-o`, the files go next to the port map. Don't put them into the Palace result folder: setupEM can delete it
+  before a new run.
 
 For a passive without devices, the gds2palace MCP's `fit_equivalent_circuit` gives a physical model (inductor pi,
 MIM capacitor, line, ...) or a vector fit, and `passive_values` gives L, C, Q and the self-resonance.
