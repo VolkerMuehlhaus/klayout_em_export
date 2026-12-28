@@ -587,7 +587,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("portmap")
     parser.add_argument("snp", help="the EM result, preferably <model>_dc.sNp (with its 0 Hz point)")
-    parser.add_argument("-o", "--output", help="wrapper file (default: <snp name>_<simulator>.<ext> next to the .snp)")
+    parser.add_argument("-o", "--output", help="wrapper file (default: <snp name>_<simulator>.<ext> next to the port map)")
     parser.add_argument("--simulator", choices=sorted(EM_DEFAULT), default="ngspice")
     parser.add_argument("--em", choices=("fit", "snp"), help="EM model: snp2le equivalent circuit or the .sNp file")
     parser.add_argument("--pdk", help="PDK folder (IHP: the ihp-sg13g2 or ihp-sg13cmos5l folder of IHP-Open-PDK): "
@@ -604,7 +604,9 @@ def main():
     em = args.em or EM_DEFAULT[sim]
     if em not in EM_ALLOWED[sim]:
         sys.exit(f"{sim} cannot use the EM model as '{em}' (possible: {', '.join(EM_ALLOWED[sim])})")
-    out = args.output or os.path.splitext(args.snp)[0] + f"_{sim}" + EXTENSION[sim]
+    # by default next to the port map, not in the result folder, which setupEM can delete before a new run
+    out = args.output or os.path.join(os.path.dirname(os.path.abspath(args.portmap)),
+                                      os.path.splitext(os.path.basename(args.snp))[0] + f"_{sim}" + EXTENSION[sim])
     name = re.sub(r"\W", "_", os.path.splitext(os.path.basename(out))[0])
     portmap = json.load(open(args.portmap))
     dc_blocks = not has_dc_point(args.snp)

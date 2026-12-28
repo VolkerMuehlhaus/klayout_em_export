@@ -38,6 +38,10 @@ dialog and the headless commands now name the device and the missing terminal be
 - Create Circuit proposes the `_dc` result and no longer `_dc_deembedded`, unless you use port walls. Without port walls,
   the `_deembedded` files only have an estimated inductance subtracted at each port. With gds2palace 0.18.0 and older, it is
   far too large for ports much wider than long, and then no stable equivalent circuit exists.
+- Create Circuit proposes the folder of the port map (the export's folder) for the circuit, the xschem symbol and the
+  testbench. Until now, it was the folder of the Palace result. When you start a new run, setupEM offers to delete that
+  folder, and your schematics lost the symbol. Files that you made before stay where they are: a schematic with the old
+  symbol keeps using the old circuit until you place the new symbol. `tools/spice_wrapper.py` without `-o` does the same.
 
 ### Fixed
 

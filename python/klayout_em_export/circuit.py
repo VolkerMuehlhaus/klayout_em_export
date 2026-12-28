@@ -169,10 +169,14 @@ def default_snp(portmap):
     return "", ""
 
 
-def default_output(snp, simulator, em):
+def default_output(snp, simulator, em, portmap=""):
+    """The proposed circuit file: named after the EM result, in the folder of the port map (the export's folder). Not next
+    to the EM result: setupEM offers to delete the previous results before a new run, with everything in that folder."""
     if not snp:
         return ""
     base = os.path.splitext(snp)[0]
+    if os.path.isfile(portmap):
+        base = os.path.join(os.path.dirname(os.path.abspath(portmap)), os.path.basename(base)).replace("\\", "/")
     suffix = f"_{simulator}" + ("_snp" if simulator == "xyce" and em == "snp" else "")
     return base + suffix + EXTENSION[simulator]
 
@@ -283,7 +287,7 @@ class CircuitDialog(pya.QDialog):
     def _update_output(self):
         if not self._output_edited:
             _, simulator, em = self.choice()
-            self.output.setText(default_output(self.snp.text, simulator, em))
+            self.output.setText(default_output(self.snp.text, simulator, em, self.portmap.text))
         self.order.setEnabled(self.choice()[2] == "fit")
 
     def fit_order(self):
@@ -317,6 +321,7 @@ class CircuitDialog(pya.QDialog):
             self.portmap.setText(path)
             self._update_pdk_labels()
             self._fill_snp(replace=not self._snp_chosen)
+            self._update_output()
 
     def _browse_snp(self):
         start = self.snp.text or self.settings.get("circuit_snp_dir", "")
