@@ -821,14 +821,17 @@ circuit:
 - `<name>.sym`: a symbol of the circuit, with one pin per net name. It carries the include of the circuit file, so
   you only place the symbol: there is nothing to add to the netlist by hand. The include has the full path of the
   circuit file: if you move the files, create the circuit again.
-- `<name>_tb.sch`: a starter testbench with the symbol, a label at each pin, the PDK's model library and an
-  operating point analysis. Open it, add your sources and loads, and extend the commands. It is written once: when
-  you create the circuit again, your testbench is kept and only the symbol and the circuit are replaced.
+- `<name>_tb.sch`: a starter testbench with the symbol, a label at each pin and an operating point analysis. If you gave
+  Create Circuit no PDK folder, it also has the PDK's model library; else the circuit file loads it. Open it, add your
+  sources and loads, and extend the commands. It is written once: when you create the circuit again, your testbench is
+  kept and only the symbol and the circuit are replaced.
 
-![The starter testbench in xschem: the circuit as a symbol with its pin names, the model library and the commands](images/13_xschem_starter.png)
+![The starter testbench in xschem, made without a PDK folder: the circuit as a symbol with its pin names, the model library and the commands](images/13_xschem_starter.png)
 
-Start xschem in the folder of these files, with the PDK's settings, as for any IHP SG13G2 schematic (in the
-IIC-OSIC-TOOLS image: `xschem <name>_tb.sch`). **Netlist** and **Simulate** in the top right corner run ngspice.
+Open the testbench in xschem with the PDK's settings, as for any IHP SG13G2 schematic (in the IIC-OSIC-TOOLS image:
+`xschem <name>_tb.sch`), or from a design environment such as Door. If you moved the files, or if xschem runs in a
+container that has them elsewhere, start xschem in their folder. **Netlist** and **Simulate** in the top right corner
+run ngspice.
 
 The cascode with bias tees and two 50 Ohm ports, as a finished example (`examples/cascode/xschem/tb_cascode.sch`):
 ngspice's S-parameter analysis (`sp`) gives S11, S21 and S22 directly, and "load the results" shows them in the
