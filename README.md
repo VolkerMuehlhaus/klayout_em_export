@@ -24,7 +24,7 @@ gds2palace or gds2openEMS stackup; device recognition needs a [technology module
 
 | To use | You need |
 | --- | --- |
-| EM export, device replacement, port walls, split regions, Create Circuit | gds2palace 0.13.0 or newer, setupEM 0.18.4 or newer, snp2le 0.2.0 or newer (all on PyPI) |
+| EM export, device replacement, port walls, split regions, Create Circuit | gds2palace 0.13.0 or newer, setupEM 0.18.4 or newer, snp2le 0.2.0 or newer, 0.2.2 for the passive fit limit (all on PyPI) |
 | openEMS models | gds2openEMS, with an openEMS stackup; the model script is written by hand from the export |
 | Thermal (experimental) | gds2palace 0.13.0 or newer, setupEM 0.18.4 or newer (both on PyPI); a stackup from gds2palace 0.13.2 or newer for the npn emitter contact |
 | Dies in an assembly | [chiplet_xml_composer](https://github.com/volkermuehlhaus-claude/chiplet_xml_composer) (from GitHub, not on PyPI), with gds2palace 0.16.0 or newer and setupEM 0.25.0 or newer |

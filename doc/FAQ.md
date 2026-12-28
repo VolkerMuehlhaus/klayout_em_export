@@ -452,7 +452,8 @@ equivalent circuits can then be unstable at every fit order. Models made with th
 
 For DC, AC and S-parameters, yes. In a transient or harmonic balance simulation it can grow without any input signal,
 because the equivalent circuit is not passive above the simulated frequencies. For harmonic balance, choose the fit order
-that the warning names. See the user's guide, "Fit order and stability".
+that the warning names. If it also names a **Passive fit limit**, that is the better way: the circuit is then passive and
+stable, but it takes longer to make. See the user's guide, "Fit order and stability".
 
 ## Thermal
 

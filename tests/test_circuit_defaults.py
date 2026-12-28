@@ -49,7 +49,7 @@ path, found = default_snp(portmap)
 check(found == "_dc" and path.endswith("amp_v2_dc.s3p"), f"the script's model in its sim_path: {path}")
 check(default_snp("") == ("", "") and default_snp(os.path.join(folder, "x.json")) == ("", ""), "no port map: nothing")
 # the dialog: the EM result preset, the output named after it, the hint says which result it is
-from klayout_em_export.circuit import CircuitDialog
+from klayout_em_export.circuit import PASSIVE_LIMIT, CircuitDialog
 dialog = CircuitDialog(portmap)
 check(dialog.snp.text.endswith("amp_v2_dc.s3p") and "with 0 Hz" in dialog.snp_hint.text,
       f"the dialog presets the result: {dialog.snp.text} | {dialog.snp_hint.text}")
@@ -73,10 +73,11 @@ dialog.portmap.setText(portmap)
 dialog._update_output()
 check(dialog.output.text == "mine.cir", "a chosen output stays")
 check(dialog.fit_order() is None, "fit order: automatic")
+check(dialog.passive_limit.value == PASSIVE_LIMIT == 100, f"passive fit limit: snp2le's own, {dialog.passive_limit.value}")
 dialog.order.setCurrentIndex(2)
 check(dialog.fit_order() == 8, "fit order: 8 chosen")
 dialog.simulator.setCurrentIndex(3)
-check(not dialog.order.isEnabled(), "no fit order with the .sNp file itself")
+check(not dialog.order.isEnabled() and not dialog.passive_limit.isEnabled(), "no fit order with the .sNp file itself")
 check(warning_first("a\nWARNING: b\nc").startswith("WARNING: b\n"), "the report's warning comes first")
 # the Python setupEM runs in: from its entry script, a wrapper that activates a venv, or next to setupEM(.exe)
 from klayout_em_export.circuit import has_snp2le, python_of

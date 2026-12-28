@@ -351,7 +351,7 @@ not in setupThermal's tables, also not with their temperature. Leave it on when 
 
 After the Palace run, **EM > Create Circuit from EM Result...** turns the result into a circuit with the
 PDK devices put back. Choose the port map (the last export's is preselected), the EM result (`<model>_dc.sNp`), the
-simulator, optionally the IHP PDK folder (`ihp-sg13g2`, the one with `libs.tech`; found from KLayout's installed PDK technology, `PDK_ROOT`/`PDK` or `IHP_PDK_ROOT` when not chosen before), and the Python with snp2le (by default the one setupEM runs in: the interpreter of its entry script, the venv a wrapper script activates, or the Python next to setupEM.exe; the hint says when snp2le is not installed there). The EM result is preset from the port map: the export's model in setupEM's folder, best first `_dc`, `_dc_deembedded`, the raw result, `_deembedded`; with port walls (gds2palace wrote `<model>_deembedding.json`) the calibrated ones first: `_dc_deembedded`, `_dc`, `_deembedded`, the raw result (a split region: the joined result). **Fit order**: automatic, or a fixed snp2le order (`--order`). **Output**: named after the EM result, proposed in the folder of the port map (`-o`). The
+simulator, optionally the IHP PDK folder (`ihp-sg13g2`, the one with `libs.tech`; found from KLayout's installed PDK technology, `PDK_ROOT`/`PDK` or `IHP_PDK_ROOT` when not chosen before), and the Python with snp2le (by default the one setupEM runs in: the interpreter of its entry script, the venv a wrapper script activates, or the Python next to setupEM.exe; the hint says when snp2le is not installed there). The EM result is preset from the port map: the export's model in setupEM's folder, best first `_dc`, `_dc_deembedded`, the raw result, `_deembedded`; with port walls (gds2palace wrote `<model>_deembedding.json`) the calibrated ones first: `_dc_deembedded`, `_dc`, `_deembedded`, the raw result (a split region: the joined result). **Fit order**: automatic, or a fixed snp2le order (`--order`). **Passive fit limit**: the largest model, in states (ports x fit order), for snp2le's passive refit (`--convex-max-states`; 100, as in snp2le). **Output**: named after the EM result, proposed in the folder of the port map (`-o`). The
 dialog runs `tools/spice_wrapper.py`, which also works on its own:
 
 ```bash
@@ -379,7 +379,13 @@ N-port), and VACASK cannot yet (Touchstone import is planned).
 - Fit order: 6, 10, 16, the lowest with an rms error of at most 5e-4 and at most 2e-3 of movement at 0 Hz whose circuit
   does not grow in the time domain. If there is none, 8, 12 and 20 are tried too; then a stable fit with an rms error of up
   to 2e-3 is taken, else the closest one of 6, 10, 16 with the note `UNSTABLE in the time domain` in the output and in the
-  netlist header. The note names the order that grows slowest if that is slower than 1e9 1/s.
+  netlist header. The note names the closest order that is stable, else the one that grows slowest if that is slower than
+  1e9 1/s.
+- Passive fit limit (`--convex-max-states`, snp2le 0.2.2 or newer): up to this many states (ports x model order), snp2le
+  refits the residues and the constant term together so that the model is passive. Its default is 100; the dialog passes on
+  another value only. If a fit of up to 150 states was too large, the note `UNSTABLE` names its order and the limit it
+  needs. With a limit of your own, the wrapper runs the fits of order 8, 12 and 20 one after the other instead of at the
+  same time, and the dialog waits up to 60 minutes instead of 15.
 - The stability check (`tools/fit_stability.py`): the natural modes of the linear circuit of fit, wiring and stand-ins for
   the devices (two terminals: 200 ohm, 1 and 5 kohm; more: 2.5, 5, 10 ohm in series with 200, 100, 50 fF between each two),
   with 50 ohm at every pin, and with the pins that have a DC path held by an ideal source. Unstable: a mode grows faster

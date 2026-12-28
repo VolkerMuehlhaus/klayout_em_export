@@ -29,6 +29,13 @@ harmonic balance simulation. Create Circuit now checks this for each fit order a
 there is none, it says so in the result and in the header of the circuit file, and names the order to try for harmonic
 balance. With the new **Fit order** field you choose an order yourself (`--order` on the command line).
 
+**Passive fit limit: a stable circuit also for an EM model with many ports.**  
+snp2le 0.2.2 can refit the equivalent circuit so that it is passive. It is then stable, and it carries the thermal noise of
+the EM structure. By default, snp2le does this only up to 100 states (ports x fit order). With the new **Passive fit
+limit** field you raise that (`--convex-max-states` on the command line); if it can help, the result says which fit order and
+limit to use. Example: 13 ports at order 12 took 6 minutes and 11 GB of memory. With an older snp2le, update it first
+(`pip install --upgrade snp2le`).
+
 **A warning when the EM region cuts a replaced device.**  
 If only some of a device's ports are in the region, Create Circuit can't put the device back. The EM panel, the export
 dialog and the headless commands now name the device and the missing terminal before you simulate.

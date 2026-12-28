@@ -197,7 +197,9 @@ python tools/spice_wrapper.py core_em_portmap.json core_em_dc.s14p -o core.cir -
   inductance estimated from the port size, far too large for wide ports in models of gds2palace 0.18.0 and older. For a
   split region, the joined result.
 - Read its output. `WARNING: UNSTABLE in the time domain` means: good for DC, AC and S-parameters, not for transient or
-  harmonic balance. Tell the user. For harmonic balance, run it again with the `--order` that the warning names.
+  harmonic balance. Tell the user. For harmonic balance, run it again with the `--order` that the warning names. If it
+  names a limit for `--convex-max-states`, this order and limit give a passive fit, which is stable (snp2le 0.2.2 or newer).
+  It can take 5 minutes or more and 10 GB of memory: ask the user first.
 - `export_checks` of `status` and `export` names a replaced device that the region cuts. Don't simulate such an export:
   the circuit can't be made from it.
 - It writes `core.cir` (the subcircuit with the devices) and `core_le.cir` (the EM model as an equivalent circuit),

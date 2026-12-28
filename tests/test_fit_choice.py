@@ -19,29 +19,38 @@ def check(ok, text):
         failed.append(text)
 
 
-def choose(fits, order=None):
-    """(order taken, orders run, notes) for fits {order: (rms, growth rate)}; an order not in it fails."""
+def choose(fits, order=None, skipped=None, max_states=None):
+    """(order taken, orders run, notes) for fits {order: (rms, growth rate)}; an order not in it fails. skipped: {order:
+    states} of the fits that are too large for snp2le's passive refit."""
     run = []
 
-    def fit_at(snp, out, fmt, thermal_noise, n):
+    def fit_at(snp, out, fmt, thermal_noise, n, limit=None):
         run.append(n)
+        limits.add(limit)
         if n not in fits:
             return False, [], type("Result", (), {"stdout": "", "stderr": "no fit"}), []
         with open(out, "w") as f:
             f.write(f"* order {n}\n.SUBCKT amp_le p1 p2\n.ENDS\n")
-        return True, [f"[ OK ] x -> {out}  (ngspice, rms={fits[n][0]:.2e}  order={n})"], None, []
+        report = [f"[ OK ] x -> {out}  (ngspice, rms={fits[n][0]:.2e}  order={n})"]
+        if n in (skipped or {}):
+            report.append(f"       note: convex passive refit skipped: {skipped[n]} states (ports x model order), above "
+                          "the limit of 100")
+        return True, report, None, []
 
     def rate(fit, circuit):
         fit.rate = fits[fit.order][1]
         fit.grows = fit.rate > 1e5
 
+    limits.clear()
     spice_wrapper._fit_at, spice_wrapper.Fit.check = fit_at, rate
     out = os.path.join(folder, "amp_le.cir")
-    name, pins, notes = spice_wrapper.equivalent_circuit("x.s2p", out, "ngspice", True, object(), order)
+    name, pins, notes = spice_wrapper.equivalent_circuit("x.s2p", out, "ngspice", True, object(), order,
+                                                          max_states)
     check((name, pins) == ("amp_le", 2), "the subcircuit's name and pins")
     return int(open(out).readline().split()[-1]), sorted(run), notes
 
 
+limits = set()          # the limits of the passive refit that the fits were run with
 original = spice_wrapper.Fit.check
 try:
     import fit_stability
@@ -68,6 +77,26 @@ if fit_stability is not None:
     check((taken, run) == (8, [8]) and "UNSTABLE" in notes[-1], f"the order asked for: {taken}, {run}, {notes}")
     taken, run, notes = choose({6: (1e-3, -1), 10: (8e-4, -1)})
     check((taken, run) == (10, [6, 10, 16]), f"a higher order failed: the last one that worked: {taken}, {run}")
+    check(limits == {None}, "snp2le's own limit for the passive refit")
+    # stable fits that are not close enough to be taken: the advice names the closest of them and calls it stable
+    # (it said "grows slowest, by a factor of 10 in less than 1 ps": the time of a rate below 0)
+    amplifier = {6: (1e-2, -3e3), 10: (2.7e-3, -1e3), 16: (1.8e-4, 1e13), 8: (3.1e-3, 1.8e8), 12: (8.6e-4, 1e13),
+                 20: (4.5e-5, 1e13)}
+    taken, run, notes = choose(amplifier)
+    check(taken == 16 and "choose fit order 10: the circuit is stable with it" in notes[0]
+          and "slowest" not in notes[0] and "passive" not in notes[0].split("choose")[1], f"a stable order: {notes}")
+    # fits too large for snp2le's passive refit: the limit for the closest one that is not too expensive
+    amplifier[10] = (1.7e-3, 7e8)
+    sizes = {8: 104, 10: 117, 12: 156, 16: 195, 20: 260}
+    taken, run, notes = choose(amplifier, skipped=sizes)
+    check(taken == 16 and "choose fit order 6: the circuit is stable" in notes[0] and "for fit order 10" in notes[0]
+          and "to 117 or more" in notes[0], f"the passive fit limit to try: {notes}")
+    taken, run, notes = choose({16: (1.8e-4, 1e13)}, order=16, skipped=sizes)
+    check(taken == 16 and "UNSTABLE" in notes[0] and "passive fit limit" not in notes[0], f"195 states: no advice: {notes}")
+    taken, run, notes = choose({10: (1.7e-3, 7e8)}, order=10, skipped=sizes)
+    check("for fit order 10" in notes[-1] and "to 117 or more" in notes[-1], f"a fixed order: {notes}")
+    taken, run, notes = choose({10: (2.7e-3, -1e3)}, order=10, max_states=140)
+    check(taken == 10 and limits == {140} and not any("UNSTABLE" in n for n in notes), f"a limit of 140: {limits}, {notes}")
 
     # a one-port with the constant reflection factor D is a resistor of 50 (1 + D) / (1 - D) ohm: with D = 1.5 it is
     # -250 ohm, and 1 pF across it grows with 1 / (250 ohm x 1 pF) = 4e9 1/s; with D = 0.5 (150 ohm) it decays
