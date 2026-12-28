@@ -74,6 +74,15 @@ def label_value(label):
     return m.group(1).replace(" ", "") if m else None
 
 
+def required_terminals(pcell):
+    """The terminals that instantiate needs a port for ("SUB/NW": one of them); () for an unknown device."""
+    kind = DEVICES.get(pcell, (None, None))[1]
+    if pcell == "SVaricap":
+        return ("G1", "W", "G2")
+    return {"hbt": ("C", "B", "E"), "moscap": ("G", "SUB/NW"), "mos": ("D", "G", "S"), "moshv": ("D", "G", "S"),
+            "res": ("PLUS", "MINUS")}.get(kind, ())
+
+
 def instantiate(k, device_id, pcell, params, term):
     """(items, notes, library kind or None) of one device: the wrapper's items (see spice_wrapper.Circuit) that put
     the device's PDK model between its terminal nodes term {terminal: node}. k numbers the instance."""

@@ -443,8 +443,16 @@ works, but the wiring's DC paths are not simulated. Start the sweep at 0 Hz and 
 
 ### Which EM result file does Create Circuit want?
 
-The one with the 0 Hz point, calibrated if you have port walls: `_dc_deembedded`, else `_dc`. The dialog presets the
-best one it finds next to the export and says which.
+The one with the 0 Hz point: `_dc`, or with port walls the calibrated `_dc_deembedded`. The dialog presets the best one
+it finds next to the export and says which. Without port walls, the `_deembedded` files have only an estimated port
+inductance subtracted. With gds2palace 0.18.0 and older, it is far too large for ports much wider than long, and the
+equivalent circuits can then be unstable at every fit order. Models made with these versions keep the old values, also after an update.
+
+### Create Circuit says "UNSTABLE in the time domain". Can I use the circuit?
+
+For DC, AC and S-parameters, yes. In a transient or harmonic balance simulation it can grow without any input signal,
+because the equivalent circuit is not passive above the simulated frequencies. For harmonic balance, choose the fit order
+that the warning names. See the user's guide, "Fit order and stability".
 
 ## Thermal
 

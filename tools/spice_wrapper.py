@@ -3,7 +3,7 @@ replaced them, as a subcircuit for ngspice, VACASK, Xyce or Spectre.
 
     python tools/spice_wrapper.py <export>_portmap.json <model>.sNp [-o <file>]
         [--simulator ngspice|vacask|xyce|spectre] [--em fit|snp] [--pdk <PDK folder, e.g. IHP-Open-PDK/ihp-sg13g2>]
-        [--no-thermal-noise] [--numbered-pins] [--no-xschem]
+        [--order N] [--no-thermal-noise] [--numbered-pins] [--no-xschem]
 
 The EM model goes in either way:
   fit   a lumped-element equivalent circuit made by snp2le (universal mode: vector fitted, passive), written next to
@@ -49,8 +49,11 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "python"))
 from klayout_em_export import tech as technologies               # noqa: E402  (plain Python, no pya)
@@ -90,10 +93,18 @@ def snp2le_formats():
 # accepted when its rms error over all Sij is at most FIT_RMS and, with a 0 Hz point, snp2le had to move S at 0 Hz
 # by at most FIT_DC_MOVE to pin the model's DC to it: a large move means a poor fit at low frequencies, which the
 # rms over the whole band hides (a 6-port line with a resistor: order 6 had rms 1.3e-3 but moved 1.1e-2, and its
-# series resistance at 1 GHz came out 1.7 ohm high; order 10: rms 1.5e-4, moved 3.4e-4, 0.07 ohm).
+# series resistance at 1 GHz came out 1.7 ohm high; order 10: rms 1.5e-4, moved 3.4e-4, 0.07 ohm). And the circuit
+# with it must not grow on its own in the time domain (fit_stability.py).
 FIT_ORDERS = (6, 10, 16)
 FIT_RMS = 5e-4
 FIT_DC_MOVE = 2e-3
+# Without an accepted fit, these orders are tried too: whether a circuit grows changes from order to order without a
+# trend. A fit whose circuit does not grow is then taken over a closer one if its rms error is at most FIT_RMS_STABLE.
+MORE_ORDERS = (8, 12, 20)
+FIT_RMS_STABLE = 2e-3
+# a fit that grows slower than this (1/s; a factor of 10 in 2.3 ns) is worth trying for harmonic balance: with a 60 GHz
+# power amplifier, it converged with fits of 1.8e8 and 7e8, and failed with all that grow faster (3e10 and more)
+USABLE_RATE = 1e9
 
 
 def _run_snp2le(snp, out, fmt, thermal_noise, order):
@@ -130,6 +141,36 @@ def _fit_good(quality):
     return rms is not None and rms <= FIT_RMS and move <= FIT_DC_MOVE
 
 
+class Fit:
+    """One snp2le run: its order, file, report and notes, and how the circuit with it behaves."""
+
+    def __init__(self, order, path, report, notes):
+        self.order, self.path, self.report, self.notes = order, path, report, notes
+        self.quality = fit_quality(report)
+        self.good = _fit_good(self.quality)
+        self.rate = None            # growth rate (1/s) in the time domain, None: not checked
+        self.grows = False
+
+    def check(self, circuit):
+        """Sets rate and grows; returns why that was not possible, else None."""
+        try:
+            import fit_stability
+            self.rate = fit_stability.growth(self.path, circuit)
+            self.grows = self.rate > fit_stability.GROWS
+        except Exception as e:      # noqa: BLE001  (no numpy, an element of a newer snp2le, a singular matrix)
+            return f"{type(e).__name__}: {e}"
+        return None
+
+    def text(self):
+        out = f"order {self.order}: {_quality_text(self.quality)}"
+        if self.grows:
+            from fit_stability import time_text
+            out += f", grows by a factor of 10 in {time_text(self.rate)}"
+        elif self.rate is not None:
+            out += ", stable"
+        return out
+
+
 def _fit_at(snp, out, fmt, thermal_noise, order):
     """(ok, report, result, notes) of one snp2le run; without thermal noise if snp2le cannot add it."""
     notes = []
@@ -147,38 +188,83 @@ def _fit_at(snp, out, fmt, thermal_noise, order):
     return ok, report, result, notes
 
 
-def equivalent_circuit(snp, out, fmt, thermal_noise=True):
+def _choose(fits):
+    """The fit to use: the lowest order that is close enough and does not grow; else the closest one that does not
+    grow, if it is still usable (FIT_RMS_STABLE); else the lowest close one of FIT_ORDERS, else the highest of them."""
+    fits = sorted(fits, key=lambda f: f.order)
+    for fit in fits:
+        if fit.good and not fit.grows:
+            return fit
+    steady = [f for f in fits if f.rate is not None and not f.grows and f.quality[0] is not None
+              and f.quality[0] <= FIT_RMS_STABLE and f.quality[1] <= FIT_DC_MOVE]
+    if steady:
+        return min(steady, key=lambda f: f.quality[0])
+    usual = [f for f in fits if f.order in FIT_ORDERS] or fits
+    return next((f for f in usual if f.good), usual[-1])
+
+
+def equivalent_circuit(snp, out, fmt, thermal_noise=True, circuit=None, order=None):
     """Run snp2le (universal mode) and return (subcircuit name, pin count, notes) of the equivalent circuit it wrote.
     thermal_noise: the model carries the EM structure's thermal noise, kT(I - S S^H) at its ports (snp2le
     --thermal-noise); without it the model is noiseless, since its fit resistors are written noiseless. snp2le adds
     the noise only to a strictly passive model and refuses otherwise: then the model is made without it, with a note.
-    The fit order: the lowest of FIT_ORDERS whose fit is good (fit_quality); if none is, the highest that worked."""
-    tried = []                          # (order, quality) of the fits made, lowest order first
-    for order in FIT_ORDERS:
-        ok, report, result, notes = _fit_at(snp, out, fmt, thermal_noise, order)
-        if not ok:
-            break
-        kept = report, notes
-        tried.append((order, fit_quality(report)))
-        if _fit_good(tried[-1][1]):
-            break
-    if not tried:
-        print("\n".join(report))
-        sys.exit(f"snp2le failed:\n{result.stdout}\n{result.stderr}")
-    order, quality = tried[-1]
-    if not ok:                          # a higher order failed: fit the last one that worked again
-        ok, report, result, notes = _fit_at(snp, out, fmt, thermal_noise, order)
-        if not ok:
-            sys.exit(f"snp2le failed:\n{result.stdout}\n{result.stderr}")
-        kept = report, notes
-    report, notes = kept
-    print("\n".join(report))
-    if len(tried) > 1:
-        lower = "; ".join(f"order {o}: {_quality_text(q)}" for o, q in tried[:-1])
-        print(f"fit order {order}, the lower ones fit less well ({lower})")
-    if not _fit_good(quality):
-        notes.append(f"the EM model's fit is not as close as wanted even at order {order} ({_quality_text(quality)}):"
-                     " check the circuit against the .sNp")
+    circuit (Circuit): the wiring around the model, to check whether the whole grows on its own (fit_stability).
+    order: use this fit order; None: the best of FIT_ORDERS and, if none of them is good, MORE_ORDERS (_choose)."""
+    unchecked = None
+    with tempfile.TemporaryDirectory() as folder:
+        def run(n):
+            """The Fit at order n, or snp2le's output if it failed. In a folder of its own, under the final name:
+            snp2le names the subcircuit after the file."""
+            os.makedirs(os.path.join(folder, str(n)), exist_ok=True)
+            path = os.path.join(folder, str(n), os.path.basename(out))
+            ok, report, result, notes = _fit_at(snp, path, fmt, thermal_noise, n)
+            if not ok:
+                return f"{result.stdout}\n{result.stderr}"
+            return Fit(n, path, [line.replace(path, out) for line in report], notes)
+
+        fits, failure = [], ""
+        for n in FIT_ORDERS if order is None else (order,):
+            fit = run(n)
+            if not isinstance(fit, Fit):
+                failure = fit
+                break
+            fits.append(fit)
+            if circuit is not None:
+                unchecked = fit.check(circuit) or unchecked
+            if fit.good and not fit.grows:
+                break
+        if not fits:
+            sys.exit(f"snp2le failed:\n{failure}")
+        if order is None and any(f.grows for f in fits) and not any(f.good and not f.grows for f in fits):
+            with ThreadPoolExecutor(len(MORE_ORDERS)) as pool:      # each is a snp2le process of its own
+                for fit in pool.map(run, MORE_ORDERS):
+                    if isinstance(fit, Fit):
+                        unchecked = fit.check(circuit) or unchecked
+                        fits.append(fit)
+        chosen = _choose(fits)
+        shutil.copyfile(chosen.path, out)
+    notes = list(chosen.notes)
+    print("\n".join(chosen.report))
+    others = "; ".join(f.text() for f in sorted(fits, key=lambda f: f.order) if f is not chosen)
+    print(f"fit {chosen.text()}" + (f" (also tried: {others})" if others else ""))
+    if not chosen.good:
+        notes.append(f"the EM model's fit is not as close as wanted at order {chosen.order} "
+                     f"({_quality_text(chosen.quality)}): check the circuit against the .sNp")
+    if chosen.grows:
+        from fit_stability import time_text
+        text = (f"UNSTABLE in the time domain: with this EM model (fit order {chosen.order}) the circuit can grow on "
+                f"its own, by a factor of 10 in {time_text(chosen.rate)}, because the fit is not passive. AC and "
+                "S-parameter results are not affected. Transient and harmonic balance can fail or give wrong results")
+        slowest = min((f for f in fits if f.rate is not None), key=lambda f: f.rate)
+        if slowest is not chosen and slowest.rate < USABLE_RATE:
+            text += (f". For those, choose fit order {slowest.order}: it grows slowest, by a factor of 10 in "
+                     f"{time_text(slowest.rate)}, but its S-parameters are less close ({_quality_text(slowest.quality)})")
+        elif order is None and slowest.rate >= USABLE_RATE:
+            text += f". No fit order tried is better ({', '.join(str(f.order) for f in sorted(fits, key=lambda f: f.order))})"
+        notes.append(text)
+        print("WARNING: " + text)
+    if unchecked:
+        notes.append(f"not checked whether the circuit is stable in the time domain ({unchecked})")
     for line in open(out):
         words = line.replace("(", " ( ").split()
         if words and words[0].lower() in (".subckt", "subckt"):
@@ -249,6 +335,25 @@ def pin_names(ports, numbered=False):
     return {n: names.get(n, f"port{n}") for n in pins}
 
 
+def missing_terminals(portmap, terminals, tech, pcell_of):
+    """One text per device that lacks a port the technology's device model needs (tech.required_terminals): its port is
+    outside the EM region, or not simulated because its settings are incomplete. terminals: {device id: {terminal:
+    node}} of the simulated ports."""
+    required_of = getattr(tech, "required_terminals", None)
+    if required_of is None:
+        return []
+    out = []
+    for device_id, term in sorted(terminals.items()):
+        missing = [t for t in required_of(pcell_of(device_id)) if not any(name in term for name in t.split("/"))]
+        if missing:
+            idle = {r["terminal"]: r["layout_port"] for r in portmap["ports"]
+                    if r.get("device") == device_id and not r["in_simcfg"]}
+            why = [f"{t} (layout port {idle[t]} has no complete settings)" if t in idle else t for t in missing]
+            there = ", ".join(sorted(term))
+            out.append(f"{pcell_of(device_id)} {device_id}: no port for {', '.join(why)}, only for {there}")
+    return out
+
+
 def build(portmap, em_pins, dc_blocks, name, numbered_pins=False):
     """Circuit from the port map. em_pins: the EM model's pin count (= simulated ports). numbered_pins: the pins
     are port<N>, also where the port map has the net's label."""
@@ -271,9 +376,18 @@ def build(portmap, em_pins, dc_blocks, name, numbered_pins=False):
         if "device" in r:
             terminals.setdefault(r["device"], {})[r["terminal"]] = node[n]
 
+    def pcell_of(device_id):
+        return portmap.get("devices", {}).get(device_id, {}).get("pcell") or tech.pcell_of(device_id)
+
+    incomplete = missing_terminals(portmap, terminals, tech, pcell_of)
+    if incomplete:
+        sys.exit("the circuit can't be made, these devices do not have all their ports in the EM model:\n"
+                 + "\n".join(f"  {text}" for text in incomplete)
+                 + "\nEnlarge the EM region so that it holds all ports of each device, or leave the device out of it, "
+                   "then export and simulate again.")
     for k, (device_id, term) in enumerate(sorted(terminals.items()), start=1):
         info = portmap.get("devices", {}).get(device_id, {})
-        pcell = info.get("pcell") or tech.pcell_of(device_id)
+        pcell = pcell_of(device_id)
         ports_of = ", ".join(f"{r['terminal']} port {n}" for n, r in sorted(ports.items())
                              if r.get("device") == device_id)
         c.items.append(("comment", f"{pcell} {device_id} ({ports_of})"))
@@ -412,18 +526,21 @@ def xschem_sides(pins):
 
 def xschem_symbol(c, netlist_file):
     """xschem symbol of the subcircuit: a box with the pins, in the subcircuit's pin order. spice_sym_def makes
-    xschem put an .include of the circuit file (next to the symbol) into the netlist, so placing the symbol in a
-    schematic is all it takes."""
+    xschem put an .include of the circuit file into the netlist, so placing the symbol in a
+    schematic is all it takes. The file's full path if it is there, else the name in the symbol's folder (the files were
+    moved, or a container has them elsewhere). The folder alone is not enough: xschem looks into the include before
+    @symname is known, and abs_sym_path then gives the folder xschem was started in."""
     left, right = xschem_sides(c.pins)
     rows = max(len(left), len(right), 1)
     longest = max([len(p) for p in left] or [0]) + max([len(p) for p in right] or [0])
     half = max(80, 10 * (-(-(longest * 7 + 60) // 20)))           # half width of the box, on the 10 grid
     top = -10 * rows - 10
-    include = os.path.basename(netlist_file)
+    include = os.path.abspath(netlist_file).replace("\\", "/")
     out = [XSCHEM_HEADER + "K {type=subcircuit",
            'format="@name @pinlist @symname"',
            'template="name=x1"',
-           f'spice_sym_def="tcleval(.include [file join [file dirname [abs_sym_path @symname\\\\.sym]] {include}])"',
+           f'spice_sym_def="tcleval(.include [lindex [concat [glob -nocomplain {include}] '
+           f'[file join [file dirname [abs_sym_path @symname\\\\.sym]] {os.path.basename(include)}]] 0])"',
            "}", "V {}", "S {}", "E {}",
            f"L 4 {-half} {top} {half} {top} {{}}", f"L 4 {-half} {-top} {half} {-top} {{}}",
            f"L 4 {-half} {top} {-half} {-top} {{}}", f"L 4 {half} {top} {half} {-top} {{}}"]
@@ -475,6 +592,7 @@ def main():
     parser.add_argument("--em", choices=("fit", "snp"), help="EM model: snp2le equivalent circuit or the .sNp file")
     parser.add_argument("--pdk", help="PDK folder (IHP: the ihp-sg13g2 or ihp-sg13cmos5l folder of IHP-Open-PDK): "
                                        "active .lib lines (ngspice, Xyce)")
+    parser.add_argument("--order", type=int, help="--em fit: use this fit order (default: the best of several)")
     parser.add_argument("--no-thermal-noise", dest="thermal_noise", action="store_false",
                         help="--em fit: a noiseless EM model (default: with the EM structure's thermal noise)")
     parser.add_argument("--numbered-pins", action="store_true",
@@ -492,6 +610,9 @@ def main():
     dc_blocks = not has_dc_point(args.snp)
     folder = os.path.dirname(os.path.abspath(out))
     em_notes = []
+    # the wiring first: it finds a device without all its ports in a second, the fits can take minutes
+    portmap_ports = sum(1 for r in portmap["ports"] if r["in_simcfg"])
+    c = build(portmap, touchstone_ports(args.snp) or portmap_ports, dc_blocks, name, args.numbered_pins)
     if em == "fit":
         fmt = "vacask" if sim == "vacask" else "ngspice"
         thermal_noise = args.thermal_noise
@@ -506,14 +627,15 @@ def main():
                                 "structure's: noise results through it are not valid. Install a newer snp2le")
                 print(em_notes[-1])
         em_file = os.path.join(folder, name + ("_le.inc" if sim == "vacask" else "_le.cir"))
-        em_name, em_pins, notes = equivalent_circuit(args.snp, em_file, fmt, thermal_noise)
+        em_name, em_pins, notes = equivalent_circuit(args.snp, em_file, fmt, thermal_noise, c, args.order)
+        if em_pins != len(c.em_nodes):
+            sys.exit(f"the port map has {len(c.em_nodes)} simulated ports, the EM model {em_pins} pins")
         if fmt == "ngspice" and sim == "xyce":
             xyce_compatible(em_file)
-        else:
-            em_notes += notes
+            notes = [n for n in notes if "noiseless" not in n]      # not true for this one, see the note above
+        em_notes += notes
     else:
-        em_file, em_name, em_pins = os.path.abspath(args.snp).replace("\\", "/"), None, touchstone_ports(args.snp)
-    c = build(portmap, em_pins, dc_blocks, name, args.numbered_pins)
+        em_file, em_name = os.path.abspath(args.snp).replace("\\", "/"), None
     c.notes += em_notes
     if sim == "vacask":
         text = write_vacask(c, em_file, em_name, vacask_private_models(em_file))

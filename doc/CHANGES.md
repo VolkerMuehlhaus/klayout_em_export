@@ -2,6 +2,7 @@
 
 ## Highlights
 
+- Create Circuit checks that the circuit is stable in the time domain, and warns if not (not released yet)
 - Your port changes in setupEM and setupSim stay when you export again (0.10.0)
 - Open an export in setupSim, the program of gds2sim (0.10.0)
 - Notes for AI agents that help you use the plug-in (0.9.1)
@@ -17,6 +18,33 @@
 - Faster with large layouts; EM off when the panel is closed (0.4.0)
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
+
+## Not released yet
+
+### New
+
+**Create Circuit checks that the circuit is stable in the time domain.**  
+The equivalent circuit of the EM model can be accurate in AC and still grow without any input signal in a transient or
+harmonic balance simulation. Create Circuit now checks this for each fit order and takes one that is close and stable. If
+there is none, it says so in the result and in the header of the circuit file, and names the order to try for harmonic
+balance. With the new **Fit order** field you choose an order yourself (`--order` on the command line).
+
+**A warning when the EM region cuts a replaced device.**  
+If only some of a device's ports are in the region, Create Circuit can't put the device back. The EM panel, the export
+dialog and the headless commands now name the device and the missing terminal before you simulate.
+
+### Changed
+
+- Create Circuit proposes the `_dc` result and no longer `_dc_deembedded`, unless you use port walls. Without port walls,
+  the `_deembedded` files only have an estimated inductance subtracted at each port. With gds2palace 0.18.0 and older, it is
+  far too large for ports much wider than long, and then no stable equivalent circuit exists.
+
+### Fixed
+
+- Create Circuit stopped with `KeyError: 'MINUS'` after the fit when a port of a device was missing. Now it stops before
+  the fit and names the device and its missing terminals.
+- The xschem symbol didn't find its circuit file when xschem was started in another folder, for example from Door. The
+  symbol now has the full path. If you move the files, create the circuit again.
 
 ## 0.10.0 (27 December 2026)
 
