@@ -404,6 +404,29 @@ transient of 1 ns without an input signal:
   which. The exact value is an estimate too (it knows no return path), and the fits with it were as unstable as those of
   `_dc`.
 
+### A passive fit only when asked for
+
+snp2le 0.2.2 has a convex refit that keeps the poles and solves for the residues and D together, so the model is passive. For
+the amplifier above (`_dc` result), the plug-in's stability check and snp2le report:
+
+| Order | Limit | rms | sigma_max | Circuit | Time, memory |
+| --- | --- | --- | --- | --- | --- |
+| 6 | 100 (default) | 1.0e-2 | 1.000 | stable | 48 s, 1.7 GB |
+| 8 to 20 | 100 (default) | 3.1e-3 to 4.5e-5 | above 1 | grows | - |
+| 8 (104 states) | 140 | 3.7e-3 | 1.000 | not checked | 5 min, 4.0 GB |
+| 10 (117 states) | 140 | 2.7e-3 | 1.000 | stable, with thermal noise | 3 min, 5.7 GB |
+| 12 (143 states) | 143 | 9.0e-4 | 1.000 | stable, with thermal noise | 6 min, 10.8 GB |
+
+Harmonic balance converged with the passive orders 10 and 12 at all input powers (-40 to 2 dBm). Gain at low power: 8.49 dB
+with order 10 and 8.70 dB with order 12; the S-parameters give 8.8 dB (ngspice, order 16).
+
+- The limit stays at snp2le's default, because time and memory grow steeply with the states and KLayout waits for the
+  result. The note in the result names the order and the limit instead, up to 150 states (`PASSIVE_ADVICE_STATES`).
+- The note names one order, the closest fit within 150 states. With the raised limit, the automatic choice would work too, but
+  it makes the fits of all orders first.
+- The limit is passed on only when it was changed, so that an older snp2le still works. When it was changed and snp2le
+  doesn't know it, the wrapper stops before the fits and says how to update.
+
 ### The circuit goes next to the port map
 
 Create Circuit proposes the port map's folder, not the one of the EM result (until 0.10.0). The result folder

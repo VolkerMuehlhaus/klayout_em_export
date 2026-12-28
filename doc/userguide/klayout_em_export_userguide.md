@@ -717,6 +717,7 @@ of gds2palace). After the run, `combine_snp` writes the S-parameter files, for t
    files here: they have an inductance subtracted that is only estimated from the size of each port. With gds2palace
    0.18.0 and older, it is far too large for ports much wider than long, and then no stable equivalent circuit exists.
 3. **Simulator**: see the table below. **Fit order**: leave it on automatic
+   ([Fit order and stability](#fit-order-and-stability)). **Passive fit limit**: change it only if the result says so
    ([Fit order and stability](#fit-order-and-stability)).
 4. **IHP PDK** (optional): the `ihp-sg13g2` or `ihp-sg13cmos5l` folder inside IHP-Open-PDK, the one that contains
    `libs.tech`. Then the model library lines in the circuit file point to it. The dialog fills it in: your last
@@ -864,11 +865,16 @@ checks each fit for this, with simple passive elements in place of your devices,
 is both close and stable, the result and the header of the circuit file say **UNSTABLE in the time domain**:
 
 - For DC, AC and S-parameters, use the circuit as it is.
-- For harmonic balance, choose the order that the warning names in the **Fit order** field and create the circuit again,
-  under another name. It is less close, so compare its S-parameters with the first one. Example: a 60 GHz power
+- **If the warning names a passive fit limit**, this is the best way. Enter this limit in **Passive fit limit** and the
+  order that is named with it in **Fit order**, then create the circuit again, under another name. Such an equivalent
+  circuit never gives out more power than it takes in: the circuit is stable, and it carries the thermal noise of the EM
+  structure. It takes time and memory, 6 minutes and 11 GB for 13 ports at order 12, and KLayout waits for it. Needs snp2le
+  0.2.2 or newer.
+- Otherwise, for harmonic balance, choose the order that the warning names in the **Fit order** field and create the
+  circuit again, under another name. It is less close, so compare its S-parameters with the first one. Example: a 60 GHz power
   amplifier with 13 ports. The automatic choice, order 16, was accurate but failed in harmonic balance; orders 8 and 10
   worked, with 0.3 to 0.5 dB less gain than the S-parameters give.
-- A long transient simulation is not safe with such a circuit: without an input signal, the outputs must stay at their
+- A long transient simulation is not safe with an unstable circuit: without an input signal, the outputs must stay at their
   operating point.
 - If you chose a `_deembedded` file without port walls, use the one without `_deembedded`.
 

@@ -25,6 +25,9 @@ CHOICES = (("ngspice, EM model by snp2le", "ngspice", "fit"),
            ("Spectre, the .sNp file (nport)", "spectre", "snp"))
 # the fit order: automatic, or one of these (snp2le --order)
 ORDERS = (6, 8, 10, 12, 14, 16, 18, 20)
+# snp2le's own limit for its passive refit, in states (ports x model order); another one is passed on
+# (snp2le --convex-max-states, 0.2.2 or newer)
+PASSIVE_LIMIT = 100
 EXTENSION = {"ngspice": ".cir", "vacask": ".inc", "xyce": ".cir", "spectre": ".scs"}
 
 
@@ -191,7 +194,7 @@ def portmap_technology(path):
         return tech.load_circuit(tech.PORTMAP_DEFAULT)
 
 
-def run_wrapper(python, portmap, snp, output, simulator, em, pdk, order=None):
+def run_wrapper(python, portmap, snp, output, simulator, em, pdk, order=None, passive_limit=PASSIVE_LIMIT):
     """(ok, report) of tools/spice_wrapper.py. It runs in its own folder: "python -m snp2le" looks for modules in the
     current folder first, so not in a folder of the user, and not in KLayout's."""
     # relative paths no longer fit there; an empty one stays empty, and a python without a folder is found on the PATH
@@ -204,9 +207,12 @@ def run_wrapper(python, portmap, snp, output, simulator, em, pdk, order=None):
         command += ["--pdk", pdk]
     if order and em == "fit":
         command += ["--order", str(order)]
+    if passive_limit != PASSIVE_LIMIT and em == "fit":      # only then: an snp2le before 0.2.2 doesn't know it
+        command += ["--convex-max-states", str(passive_limit)]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        result = subprocess.run(command, capture_output=True, text=True, env=gui.program_env(), timeout=900,
+        result = subprocess.run(command, capture_output=True, text=True, env=gui.program_env(),
+                                timeout=3600 if passive_limit > PASSIVE_LIMIT else 900,
                                 creationflags=flags, cwd=os.path.dirname(WRAPPER))
     except (OSError, subprocess.TimeoutExpired) as e:
         return False, f"Failed to run {python}:\n{e}"
@@ -247,6 +253,16 @@ class CircuitDialog(pya.QDialog):
                               "stable in the time domain. If the report names another order for transient or harmonic "
                               "balance, choose it here.")
         gui.add_form_row(self, form, "Fit order", self.order)
+        self.passive_limit = pya.QSpinBox()
+        self.passive_limit.setRange(0, 1000)
+        self.passive_limit.setValue(PASSIVE_LIMIT)
+        self.passive_limit.setSuffix(" states")
+        self.passive_limit.setToolTip(
+            "The largest equivalent circuit, in states (ports x fit order), that snp2le refits to be passive. A passive "
+            "circuit is stable and carries thermal noise. Raise the limit and choose a fit order if the report says so "
+            "(snp2le 0.2.2 or newer). Time and memory grow steeply: 13 ports at order 12 took 6 minutes and 11 GB. "
+            "KLayout waits until the circuit is ready.")
+        gui.add_form_row(self, form, "Passive fit limit", self.passive_limit)
         self.pdk_label, self.pdk_hint = pya.QLabel(), pya.QLabel()
         self._snp_chosen = False
         self.layout_technology = layout_technology
@@ -289,6 +305,7 @@ class CircuitDialog(pya.QDialog):
             _, simulator, em = self.choice()
             self.output.setText(default_output(self.snp.text, simulator, em, self.portmap.text))
         self.order.setEnabled(self.choice()[2] == "fit")
+        self.passive_limit.setEnabled(self.choice()[2] == "fit")
 
     def fit_order(self):
         """The chosen fit order, None: automatic."""
@@ -427,7 +444,7 @@ def create_circuit():
                     circuit_choice=dialog.simulator.currentIndex)
     gui._save_settings(settings)
     ok, report = run_wrapper(dialog.python.text, dialog.portmap.text, dialog.snp.text, dialog.output.text,
-                             simulator, em, dialog.pdk.text, dialog.fit_order())
+                             simulator, em, dialog.pdk.text, dialog.fit_order(), dialog.passive_limit.value)
     if ok and "UNSTABLE" in report:
         gui._status(f"Circuit for {simulator}, not stable in the time domain: {dialog.output.text}", 10)
         pya.MessageBox.warning("Create Circuit", f"Wrote {dialog.output.text} ({label}), but read the warning.\n\n"

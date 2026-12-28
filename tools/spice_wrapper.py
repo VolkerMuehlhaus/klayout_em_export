@@ -80,12 +80,15 @@ def touchstone_ports(snp):
     return int(m.group(1)) if m else None
 
 
+def _snp2le_help():
+    return subprocess.run([sys.executable, "-m", "snp2le", "-b", "convert", "--help"], capture_output=True, text=True).stdout
+
+
 def snp2le_formats():
     """The netlist dialects the installed snp2le writes (its convert --format choices), e.g. ['ngspice', 'vacask',
     'xyce', 'both', 'all']. The Xyce dialect is newer than snp2le 0.1.20 on PyPI, whose main branch has the same
     version number, so it is asked for, not inferred from the version."""
-    result = subprocess.run([sys.executable, "-m", "snp2le", "-b", "convert", "--help"], capture_output=True, text=True)
-    m = re.search(r"--format \{([^}]*)\}", result.stdout)
+    m = re.search(r"--format \{([^}]*)\}", _snp2le_help())
     return m.group(1).split(",") if m else []
 
 
@@ -105,13 +108,20 @@ FIT_RMS_STABLE = 2e-3
 # a fit that grows slower than this (1/s; a factor of 10 in 2.3 ns) is worth trying for harmonic balance: with a 60 GHz
 # power amplifier, it converged with fits of 1.8e8 and 7e8, and failed with all that grow faster (3e10 and more)
 USABLE_RATE = 1e9
+# snp2le 0.2.2 and newer make a fit passive with a convex refit: the circuit with it can't grow, and it carries the thermal
+# noise. By default only up to 100 states (ports x model order), because time and memory grow steeply; the limit can be
+# raised (--convex-max-states). The notes advise that for fits up to PASSIVE_ADVICE_STATES only: with 13 ports, order 12
+# (143 states) took 6 minutes and 11 GB.
+PASSIVE_ADVICE_STATES = 150
 
 
-def _run_snp2le(snp, out, fmt, thermal_noise, order):
+def _run_snp2le(snp, out, fmt, thermal_noise, order, max_states=None):
     command = [sys.executable, "-m", "snp2le", "-b", "convert", snp, "--mode", "universal", "--format", fmt,
                "--order", str(order), "-o", out]
     if thermal_noise:
         command.append("--thermal-noise")
+    if max_states is not None:
+        command += ["--convex-max-states", str(max_states)]
     result = subprocess.run(command, capture_output=True, text=True)
     report = [l for l in (result.stdout + result.stderr).splitlines() if "[" in l or "note" in l]
     return result.returncode == 0 and os.path.isfile(out), report, result
@@ -150,6 +160,8 @@ class Fit:
         self.good = _fit_good(self.quality)
         self.rate = None            # growth rate (1/s) in the time domain, None: not checked
         self.grows = False
+        skipped = re.search(r"convex passive refit skipped: (\d+) states", "\n".join(report))
+        self.skipped_states = int(skipped.group(1)) if skipped else None    # too large for snp2le's passive refit
 
     def check(self, circuit):
         """Sets rate and grows; returns why that was not possible, else None."""
@@ -171,17 +183,17 @@ class Fit:
         return out
 
 
-def _fit_at(snp, out, fmt, thermal_noise, order):
+def _fit_at(snp, out, fmt, thermal_noise, order, max_states=None):
     """(ok, report, result, notes) of one snp2le run; without thermal noise if snp2le cannot add it."""
     notes = []
-    ok, report, result = _run_snp2le(snp, out, fmt, thermal_noise, order)
+    ok, report, result = _run_snp2le(snp, out, fmt, thermal_noise, order, max_states)
     if not ok and thermal_noise:
         print("\n".join(report))
         print("snp2le could not add the thermal noise (see above), the EM model is made without it")
         why = next((l.split("NOT added:", 1)[1].strip() for l in report if "NOT added:" in l), "see snp2le's output")
         notes.append(f"the EM model carries no thermal noise, snp2le could not add it ({why}): noise analyses miss "
                      "the EM structure's own noise")
-        ok, report, result = _run_snp2le(snp, out, fmt, False, order)
+        ok, report, result = _run_snp2le(snp, out, fmt, False, order, max_states)
     elif not thermal_noise:
         notes.append("the EM model is noiseless (made without thermal noise): noise analyses miss the EM structure's "
                      "own noise")
@@ -203,13 +215,40 @@ def _choose(fits):
     return next((f for f in usual if f.good), usual[-1])
 
 
-def equivalent_circuit(snp, out, fmt, thermal_noise=True, circuit=None, order=None):
+def _other_fit_advice(fits, chosen, automatic):
+    """What to do for transient and harmonic balance when the circuit with the chosen fit grows."""
+    others = [f for f in fits if f is not chosen and f.rate is not None]
+    steady = [f for f in others if not f.grows and f.quality[0] is not None]
+    if steady:
+        best = min(steady, key=lambda f: f.quality[0])
+        text = (f". For those, choose fit order {best.order}: the circuit is stable with it, but its S-parameters are less "
+                f"close ({_quality_text(best.quality)})")
+    else:
+        slowest = min(others, key=lambda f: f.rate, default=None)
+        if slowest is not None and slowest.rate < min(USABLE_RATE, chosen.rate):
+            from fit_stability import time_text
+            text = (f". For those, choose fit order {slowest.order}: it grows slowest, by a factor of 10 in "
+                    f"{time_text(slowest.rate)}, but its S-parameters are less close ({_quality_text(slowest.quality)})")
+        elif automatic and chosen.rate >= USABLE_RATE:
+            text = f". No fit order tried is better ({', '.join(str(f.order) for f in sorted(fits, key=lambda f: f.order))})"
+        else:
+            text = ""
+    skipped = [f for f in fits if f.quality[0] is not None and 0 < (f.skipped_states or 0) <= PASSIVE_ADVICE_STATES]
+    if skipped:
+        fit = min(skipped, key=lambda f: f.quality[0])
+        text += (f". A passive fit can't grow: for fit order {fit.order}, snp2le tries one if you raise the passive fit limit "
+                 f"(--convex-max-states) to {fit.skipped_states} or more. This can take 5 minutes or more and 10 GB of memory")
+    return text
+
+
+def equivalent_circuit(snp, out, fmt, thermal_noise=True, circuit=None, order=None, max_states=None):
     """Run snp2le (universal mode) and return (subcircuit name, pin count, notes) of the equivalent circuit it wrote.
     thermal_noise: the model carries the EM structure's thermal noise, kT(I - S S^H) at its ports (snp2le
     --thermal-noise); without it the model is noiseless, since its fit resistors are written noiseless. snp2le adds
     the noise only to a strictly passive model and refuses otherwise: then the model is made without it, with a note.
     circuit (Circuit): the wiring around the model, to check whether the whole grows on its own (fit_stability).
-    order: use this fit order; None: the best of FIT_ORDERS and, if none of them is good, MORE_ORDERS (_choose)."""
+    order: use this fit order; None: the best of FIT_ORDERS and, if none of them is good, MORE_ORDERS (_choose).
+    max_states: snp2le's limit for the passive refit (--convex-max-states), None: snp2le's own."""
     unchecked = None
     with tempfile.TemporaryDirectory() as folder:
         def run(n):
@@ -217,7 +256,7 @@ def equivalent_circuit(snp, out, fmt, thermal_noise=True, circuit=None, order=No
             snp2le names the subcircuit after the file."""
             os.makedirs(os.path.join(folder, str(n)), exist_ok=True)
             path = os.path.join(folder, str(n), os.path.basename(out))
-            ok, report, result, notes = _fit_at(snp, path, fmt, thermal_noise, n)
+            ok, report, result, notes = _fit_at(snp, path, fmt, thermal_noise, n, max_states)
             if not ok:
                 return f"{result.stdout}\n{result.stderr}"
             return Fit(n, path, [line.replace(path, out) for line in report], notes)
@@ -236,7 +275,8 @@ def equivalent_circuit(snp, out, fmt, thermal_noise=True, circuit=None, order=No
         if not fits:
             sys.exit(f"snp2le failed:\n{failure}")
         if order is None and any(f.grows for f in fits) and not any(f.good and not f.grows for f in fits):
-            with ThreadPoolExecutor(len(MORE_ORDERS)) as pool:      # each is a snp2le process of its own
+            # each is a snp2le process of its own; one at a time with a limit of its own: a refit can need several GB
+            with ThreadPoolExecutor(len(MORE_ORDERS) if max_states is None else 1) as pool:
                 for fit in pool.map(run, MORE_ORDERS):
                     if isinstance(fit, Fit):
                         unchecked = fit.check(circuit) or unchecked
@@ -255,12 +295,7 @@ def equivalent_circuit(snp, out, fmt, thermal_noise=True, circuit=None, order=No
         text = (f"UNSTABLE in the time domain: with this EM model (fit order {chosen.order}) the circuit can grow on "
                 f"its own, by a factor of 10 in {time_text(chosen.rate)}, because the fit is not passive. AC and "
                 "S-parameter results are not affected. Transient and harmonic balance can fail or give wrong results")
-        slowest = min((f for f in fits if f.rate is not None), key=lambda f: f.rate)
-        if slowest is not chosen and slowest.rate < USABLE_RATE:
-            text += (f". For those, choose fit order {slowest.order}: it grows slowest, by a factor of 10 in "
-                     f"{time_text(slowest.rate)}, but its S-parameters are less close ({_quality_text(slowest.quality)})")
-        elif order is None and slowest.rate >= USABLE_RATE:
-            text += f". No fit order tried is better ({', '.join(str(f.order) for f in sorted(fits, key=lambda f: f.order))})"
+        text += _other_fit_advice(fits, chosen, order is None)
         notes.append(text)
         print("WARNING: " + text)
     if unchecked:
@@ -606,6 +641,10 @@ def main():
     parser.add_argument("--pdk", help="PDK folder (IHP: the ihp-sg13g2 or ihp-sg13cmos5l folder of IHP-Open-PDK): "
                                        "active .lib lines (ngspice, Xyce)")
     parser.add_argument("--order", type=int, help="--em fit: use this fit order (default: the best of several)")
+    parser.add_argument("--convex-max-states", type=int, metavar="N",
+                        help="--em fit: largest model, in states (ports x fit order), that snp2le makes passive with its "
+                             "convex refit (snp2le 0.2.2 or newer; its default is 100). Time and memory grow steeply: "
+                             "13 ports at order 12 took 6 minutes and 11 GB")
     parser.add_argument("--no-thermal-noise", dest="thermal_noise", action="store_false",
                         help="--em fit: a noiseless EM model (default: with the EM structure's thermal noise)")
     parser.add_argument("--numbered-pins", action="store_true",
@@ -618,6 +657,12 @@ def main():
     if em not in EM_ALLOWED[sim]:
         sys.exit(f"{sim} cannot use the EM model as '{em}' (possible: {', '.join(EM_ALLOWED[sim])})")
     # by default next to the port map, not in the result folder, which setupEM can delete before a new run
+    if em == "fit" and args.convex_max_states is not None:
+        if args.convex_max_states < 0:
+            parser.error("--convex-max-states must be 0 or more")
+        if "--convex-max-states" not in _snp2le_help():
+            sys.exit("The passive fit limit needs snp2le 0.2.2 or newer. Update it: "
+                     f"{sys.executable} -m pip install --upgrade snp2le")
     out = args.output or os.path.join(os.path.dirname(os.path.abspath(args.portmap)),
                                       os.path.splitext(os.path.basename(args.snp))[0] + f"_{sim}" + EXTENSION[sim])
     name = re.sub(r"\W", "_", os.path.splitext(os.path.basename(out))[0])
@@ -642,7 +687,8 @@ def main():
                                 "structure's: noise results through it are not valid. Install a newer snp2le")
                 print(em_notes[-1])
         em_file = os.path.join(folder, name + ("_le.inc" if sim == "vacask" else "_le.cir"))
-        em_name, em_pins, notes = equivalent_circuit(args.snp, em_file, fmt, thermal_noise, c, args.order)
+        em_name, em_pins, notes = equivalent_circuit(args.snp, em_file, fmt, thermal_noise, c, args.order,
+                                                       args.convex_max_states)
         if em_pins != len(c.em_nodes):
             sys.exit(f"the port map has {len(c.em_nodes)} simulated ports, the EM model {em_pins} pins")
         if fmt == "ngspice" and sim == "xyce":
