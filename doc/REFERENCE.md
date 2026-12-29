@@ -92,13 +92,13 @@ summary; the arrow shows its details and buttons.
 - **Ports**: one table with the ports of the cell and the ports proposed where the EM region box cuts conductors.
   - Columns: number and layer in the layout, the port, its number in the export (and the `.snp`; "outside" if it
     is not in the region), and its status: ok, its problems (incomplete, layers not drawn at the port, short
-    circuit: both ends on one net), "proposed" or "cut without ground".
+    circuit: both ends on one net), "proposed", "same metal as ..." or "cut without ground".
   - After an export, the table shows the ports as they are in the settings file (`.simcfg`), so also what you changed in
     setupEM or setupSim: save it there, and the table follows. The tooltip says what is different in the layout. A port
     that you removed there is grey, "removed in the model"; right-click > **Use in the Model Again** brings it back with
     the next export.
   - Click a row to highlight it in the layout (a marker, not a selection: a selected port would become the
-    export region); double-click to edit a port or create a proposed one; right-click for Settings, Delete or
+    export region); double-click to edit a port, or to create the port at this cut; right-click for Settings, Delete or
     Create, and for one port **Move Up** / **Move Down** (a swap with the neighbouring number) or **Set Number...**
     (to that number, the ports in between shift by one place; the stackup's own layers in 201..299 are skipped).
     The shapes move to the new layer with their settings and device or cut tags, in every cell.
@@ -114,6 +114,21 @@ summary; the arrow shows its details and buttons.
     pointing into the region (direction X, -X, Y or -Y), for a gds2palace port wall on that side. They need
     ground metal reaching that side of the box on any metal, also the cut metal itself (a coplanar line); a via
     port needs ground on another metal at the cut.
+  - **One port per piece of metal.** The box often cuts one piece of metal several times: a supply plane at two sides, or
+    metal around a corner of the box. Cuts of one metal that meet at a corner, and cuts that metal joins close to both of
+    them (within 10 µm or the length of the cut), get one proposal, at the longest cut that does not cover a whole side.
+    The other cuts are listed below it, "same metal as the cut above". A line through the region or an inductor still
+    gets a port at each end: cuts at opposite sides are never joined directly.
+    - To choose the cut, double-click it. The other cuts then say "same metal as port N" and are not proposed any more;
+      **Create Proposed Ports** makes the ports for the rest.
+    - Right-click a cut whose metal has a port already: **Move Port N Here** moves the port (same number, Z0 and
+      excitation; direction and layers fit the new place), **Create Port Here** adds a second one. A wide bend close
+      to a corner looks like a plane to the plug-in: it needs this second port. Move is grey if the port has several
+      shapes, lies in another cell or belongs to a device.
+    - Cuts between the pieces of a split region are not joined: each line needs its port there.
+  - **EM Port tool at a cut**: a click on a signal cut at the edge of the region is a double-click on its row. The metal
+    goes on outside the region, so there is no metal edge to find; the tool takes the cuts from the open panel. Of several
+    visible metals cut at the same place it takes one that can get a port, the topmost first.
   - Ports drawn with KLayout's own tools appear on **Refresh**.
 - **Export for EM...** and **Open in setupEM** (the last export of this layout, without exporting again; the button
   names the program that you chose at the last export).
@@ -480,7 +495,7 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 | `set_region` | The EM region box: `box` [x1, y1, x2, y2], or `null` to remove it (Remove Region: also deletes the ports made at its edges and cuts, returned as `removed_ports`, unless `keep_edge_ports: true`); or `boxes` [[x1, y1, x2, y2], ...]: a split region, the boxes named p1, p2, ... in that order. |
 | `split_region` | Split the EM region box at `at` [x, y] as the Split Region tool: a vertical cut at x, with `horizontal: true` at y. The left (lower) half keeps its name. |
 | `import_pieces` | Import Pieces: the EM region boxes with their names, the ground marks and the stackup of an earlier export's .simcfg (`from`); returns the warnings of what no longer fits. |
-| `boundary_ports` | Metals crossing the region's edge; with `create: true`, ports on those that need one (Create Proposed Ports); with `port_wall: true`, in-plane ports for a port wall. A split region: every piece, and one port wall port per piece at each cut (`cut_to` names the other piece). |
+| `boundary_ports` | Metals crossing the region's edge; with `create: true`, ports on those that need one (Create Proposed Ports), one per piece of metal: each crossing lists the others of its metal in `same_metal`; `cuts` [numbers] with `create` makes the ports at these crossings instead (`cut` in the list without `create`); with `port_wall: true`, in-plane ports for a port wall. A split region: every piece, and one port wall port per piece at each cut (`cut_to` names the other piece). |
 | `mark_ground` | Ground marks: `points` [[metal, x, y], ...]; `clear: true` removes the earlier ones. |
 | `devices` | `action`: `list`, `replace` (`resistors`, default true) or `unreplace`. |
 | `export` | The EM layout `out` (.gds) with its .simcfg and port map, from `box`, else the EM region, else the whole cell (`whole: true` ignores the region). Same result as the export dialog. A split region (several boxes, no `box`): Export All, the whole region and every piece in `<out>_pieces/`; returns the pieces section (`set`) and the warnings (metal close to both sides of a cut, touching REF patches). `changed_ports`: ports changed in the `.simcfg` after the last export stay changed (`keep`, default) or become those of the layout (`layout`); `port_changes` in the result lists what was `kept` and `lost`. |

@@ -30,7 +30,7 @@ def check(ok, text):
 
 _load_settings = gui._load_settings
 gui._load_settings = lambda: dict(_load_settings(), panel_mode="em")
-gui.create_boundary_ports = lambda v, c, crossings, port_wall=False: create_ports(
+gui.create_boundary_ports = lambda v, c, crossings, port_wall=False, chosen=False: create_ports(
     NoUndo(), c.cell, Stackup(STACKUP), crossings, port_wall=port_wall)
 gui._status = lambda text, seconds=5: print("   status:", text)
 state = {}

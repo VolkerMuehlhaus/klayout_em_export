@@ -505,10 +505,10 @@ number_pieces(m.layout, m.cell)
 technology = tech.for_layout(m.layout)[0]
 ground = [(8, pya.Point(50000, 30000)), (8, pya.Point(150000, 30000))]
 pieces, cuts, _ = split_state(m.layout, m.cell)
-for piece in pieces:                                # Create Proposed Ports at the cut
+for piece in pieces:        # ports at the cut only: Metal2 below the line has no port at the outer edges
     nets = check_ground(m.layout, m.cell, st, piece.box, ground, piece_ports(m.layout, m.cell, st, piece, cuts))
-    create_ports(NoUndo(), m.cell, st, find_crossings(m.layout, m.cell, st, piece.box, nets, piece.name,
-                                                      cuts_of(cuts, piece.name)), port_wall=False)
+    found = find_crossings(m.layout, m.cell, st, piece.box, nets, piece.name, cuts_of(cuts, piece.name))
+    create_ports(NoUndo(), m.cell, st, [c for c in found if c.cut is not None], port_wall=False)
 
 
 def export_split(**kwargs):

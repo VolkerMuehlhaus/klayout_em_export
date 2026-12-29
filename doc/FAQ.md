@@ -173,15 +173,28 @@ cell; Ascend first.
 
 ### Why is a metal cut by the region not proposed as a port?
 
-Two reasons. A metal that is marked or found as ground needs no port: it is the reference. And a metal that covers a
-whole side of the box is a plane, not a line, so it is never proposed. If the Ground line says "not found", every cut
+Three reasons. A metal that is marked or found as ground needs no port: it is the reference. And a metal that covers a
+whole side of the box is a plane, not a line, so it is never proposed. And if the region cuts the same piece of metal
+twice, only one cut is proposed; the other says "same metal as ...". If the Ground line says "not found", every cut
 metal counts as signal and the list is long: mark your ground first.
 
 ### "signal cut, but no ground metal at the cut": what do I do?
 
-A via port at the cut needs a ground metal next to or under the wire, at the cut. There is none, so the plug-in
-cannot place the port. Place it yourself with the EM Port tool, or move the box so that it cuts where ground is
-nearby.
+A via port at the cut needs a ground metal above or under the wire, at the cut. There is none, so the plug-in
+cannot place the port. If there is metal that should be the ground, mark it as ground. Otherwise move the box so that it
+cuts where ground is nearby, or tick **as port walls**: such a port only needs ground that reaches the same side of the
+box.
+
+### The region cuts one supply plane several times. Which cut gets the port?
+
+One port is enough for one piece of metal, so the plug-in proposes one, at the longest cut. To take another cut,
+double-click it in the Ports table, or click it in the layout with the **EM Port** tool. Later, right-click a cut and choose
+**Move Port Here**.
+
+### My line has a wide bend close to a corner of the region, and I get only one port. Why?
+
+There the plug-in can't tell the line from a plane that lies over the corner. Right-click the other cut in the Ports table
+and choose **Create Port Here**.
 
 ## Ground
 

@@ -90,7 +90,7 @@ All commands and their arguments: [Headless use](REFERENCE.md#headless-use-scrip
 A="cell=Core stackup=SG13G2_FEM_300um.xml pdk=$IHP_PDK/ihp-sg13g2"
 python em_cli.py status gds=chip.gds $A
 python em_cli.py set_region gds=chip.gds $A box=[0,0,120,80] output=em_1.gds
-python em_cli.py boundary_ports gds=em_1.gds $A                       # list the cut lines
+python em_cli.py boundary_ports gds=em_1.gds $A                       # list the cut lines (same_metal: one port for these)
 python em_cli.py boundary_ports gds=em_1.gds $A create=true output=em_2.gds
 python em_cli.py add_via_port gds=em_2.gds $A x=12.5 y=-40 output=em_3.gds
 python em_cli.py devices action=replace gds=em_3.gds $A output=em_4.gds

@@ -1,4 +1,6 @@
-"""EM Port tool (toolbar): click a metal edge for a via port, Shift+click into a gap for an in-plane port.
+"""EM Port tool (toolbar): click a metal edge for a via port, Shift+click into a gap for an in-plane port. A click on a
+cut at the edge of the EM region makes the port there, as a double-click on its row in the EM panel (the metal goes on
+outside the region, so there is no metal edge to find).
 EM Ground tool: click a metal to mark it as ground (every traced metal drawn under the click, through the hierarchy,
 so a stacked pad frame takes one click), Shift+click to unmark.
 Split Region tool: click inside the EM region box to cut it into two pieces there, Shift+click for a horizontal cut.
@@ -26,12 +28,13 @@ def _get(value, *args):
     return value(*args) if callable(value) else value
 
 
-HINT = "EM Port: click a metal edge for a via port, Shift+click into a gap between metals for an in-plane port (visible layers only)"
+HINT = "EM Port: click a metal edge for a via port, Shift+click into a gap between metals for an in-plane port, or a cut at the edge of the EM region (visible layers only)"
 
 
 def candidate(view, stackup, p, buttons, layers="visible"):
-    """('via', metal, Box) or ('plane', metal, Box, direction) at DPoint p in view, or None. Searches the visible
-    layers; layers=None searches all drawn metals. Shift in buttons: an in-plane port across a gap."""
+    """('via', metal, Box), ('plane', metal, Box, direction) or ('cut', metal, Box, Crossing) at DPoint p in view, or None.
+    Searches the visible layers; layers=None searches all drawn metals. Shift in buttons: an in-plane port across a gap.
+    A cut at the edge of the EM region counts only if no metal edge is as close to p."""
     cv = view.active_cellview()
     if cv is None or cv.layout() is None or stackup is None:
         return None
@@ -45,6 +48,9 @@ def candidate(view, stackup, p, buttons, layers="visible"):
         found = gap_at(layout, cell, stackup, point, 20 * tol, layers)
         return None if found is None else ("plane",) + tuple(found)
     found = edge_at(layout, cell, stackup, point, tol, layers)
+    cut = gui.panel_cut_at(view, point, tol, layers)
+    if cut is not None and (found is None or cut.edge.distance_abs(point) < found[1].distance_abs(point)):
+        return "cut", cut.name, cut.edge.bbox(), cut
     return None if found is None else ("via", found[0], found[1].bbox())
 
 
@@ -74,7 +80,7 @@ def hidden_hint(view, stackup, p, buttons):
     found = candidate(view, stackup, p, buttons, layers=None)
     if found is None:
         return None
-    kind = "gap" if found[0] == "plane" else "edge"
+    kind = {"plane": "gap", "cut": "cut"}.get(found[0], "edge")
     return f"{found[1]} {kind} here, but {found[1]} is hidden: show the layer to place a port on it"
 
 
@@ -124,7 +130,8 @@ class PortTool(pya.Plugin):
             self.marker.set(found[2].to_dtype(dbu))
             self.marker.color = 0xff00ff
             self.marker.line_width = 3
-            _status(f"{'via port on' if found[0] == 'via' else 'in-plane port across a gap in'} {found[1]}", 2)
+            what = {"via": "via port on", "cut": "port at the edge of the region, cut of"}
+            _status(f"{what.get(found[0], 'in-plane port across a gap in')} {found[1]}", 2)
         else:
             hint = self._hidden_hint(p, buttons)
             if hint:
@@ -144,6 +151,9 @@ class PortTool(pya.Plugin):
             _status(self._hidden_hint(p, buttons)
                     or ("No metal edge here" if not buttons & pya.ButtonState.ShiftKey
                         else "No gap between two shapes of one metal here"), 5)
+            return True
+        if found[0] == "cut":
+            gui.create_port_at_cut(found[3])
             return True
         cv = self.layout_view.active_cellview()
         layout, cell = cv.layout(), cv.cell
