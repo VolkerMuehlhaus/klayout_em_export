@@ -24,7 +24,7 @@ ly.add_meta_info(pya.LayoutMetaInfo(META_STACKUP, STACKUP, "", True))   # not se
 
 _load_settings = gui._load_settings
 gui._load_settings = lambda: dict(_load_settings(), panel_mode="em")    # the EM steps, whatever the user last chose
-gui.create_boundary_ports = lambda v, c, crossings, port_wall=False: create_ports(NoUndo(), c.cell, Stackup(STACKUP), crossings,
+gui.create_boundary_ports = lambda v, c, crossings, port_wall=False, chosen=False: create_ports(NoUndo(), c.cell, Stackup(STACKUP), crossings,
                                                                                port_wall=port_wall)
 EMPanel._view = lambda self: (view, view.active_cellview())
 

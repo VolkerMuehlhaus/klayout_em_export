@@ -496,13 +496,20 @@ Metal5. The orange boxes are the transistors' and resistors' REF patches
 - **Ground metal** gets none, if it is joined to the ground at the cut through vias close to the cut.
 - **A wire on the ground net that reaches ground only far from the cut** is still a signal at the cut, e.g. a balun
   winding grounded at its other end. It gets a proposed port ("signal (grounded only away from the cut)").
+- **Metal that is cut several times close together**, e.g. a supply plane or metal around a corner of the box, gets one
+  proposed port, at the longest cut. The other cuts are listed below it: "same metal as the cut above".
+
+**To choose the cut yourself,** double-click it in the table, or click it in the layout with the **EM Port** tool. Do this
+before **Create Proposed Ports**, which then makes the ports for the rest. To change your mind later, right-click the
+other cut and choose **Move Port Here**. A wide bend close to a corner of the box looks like a plane to the plug-in:
+right-click the second cut and choose **Create Port Here**.
 
 Mark your ground first ([Checks](#checks-ground-and-short-circuits)): if the Ground line says "not found", every cut
 metal counts as signal and the list is long.
 
-**What can go wrong:** "signal cut, but no ground metal at the cut: add a port by hand": there is no ground metal
-near the cut to use as reference. Place that port yourself with the EM Port tool, or choose a region box that does
-not cut there.
+**What can go wrong:** "signal cut, but no ground metal at the cut": there is no ground metal above or below the cut to
+use as reference. If there is metal that should be the ground, mark it. Otherwise choose a region box that does not cut
+there, or use [port walls](#port-walls-calibrated-ports-at-the-cut).
 
 **Two more ways to cut a region,** each in its own chapter:
 

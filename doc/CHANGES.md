@@ -2,6 +2,7 @@
 
 ## Highlights
 
+- One port for a supply plane that the region cuts several times; you choose the cut (not released yet)
 - Create Circuit checks that the circuit is stable in the time domain, and warns if not (not released yet)
 - Your port changes in setupEM and setupSim stay when you export again (0.10.0)
 - Open an export in setupSim, the program of gds2sim (0.10.0)
@@ -22,6 +23,12 @@
 ## Not released yet
 
 ### New
+
+**One port for a supply plane that the region cuts several times.**  
+Create Proposed Ports made a port at every cut, also at the two sides of one corner. Now cuts of one piece of metal get one
+proposal. You choose the cut: double-click it in the Ports table, or click it with the EM Port tool, which now also finds
+the cuts at the edge of the region. **Move Port Here** (right-click) moves the port to another cut later. A line through the
+region or an inductor still gets a port at each end. `boundary_ports` of the headless interface has `same_metal` and `cuts`.
 
 **Create Circuit checks that the circuit is stable in the time domain.**  
 The equivalent circuit of the EM model can be accurate in AC and still grow without any input signal in a transient or
@@ -52,6 +59,10 @@ dialog and the headless commands now name the device and the missing terminal be
 
 ### Fixed
 
+- A cut metal counted as having a port when the port of another line lay over it, on other metals. It got no proposal.
+- With **as port walls**, a port that ended at a corner of the region made the neighbouring side a port wall too.
+- The user's guide and the FAQ said to place a port with the EM Port tool at a cut without ground metal. That can't work:
+  mark the ground, move the region's edge or use port walls.
 - Create Circuit stopped with `KeyError: 'MINUS'` after the fit when a port of a device was missing. Now it stops before
   the fit and names the device and its missing terminals.
 - The xschem symbol didn't find its circuit file when xschem was started in another folder, for example from Door. The

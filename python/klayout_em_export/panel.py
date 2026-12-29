@@ -13,7 +13,7 @@ import os
 import pya
 
 from . import gui
-from .boundary import WALL_OF, find_crossings
+from .boundary import WALL_OF, find_crossings, movable_port
 from .connectivity import check_ground, wiring
 from .export import marker_box
 from .lvs import assign_names, read_lvs_devices
@@ -164,6 +164,7 @@ class EMPanel(pya.QWidget):
     def __init__(self, parent=None, is_open=None):
         super().__init__(parent)
         self.rows = []              # per table row: ("port", Port) / ("proposed", Crossing) / ("cut", Crossing)
+        self.crossings = []         # boundary.Crossings of the last refresh, for the table and the EM Port tool
         self.numbering = {}         # {layout port layer: exported layer} for the current region
         self.result = None          # GroundCheck of the last refresh, None if not run
         self.idle = False           # the last refresh skipped the checks: a layout without EM setup (_no_em_setup)
@@ -285,7 +286,7 @@ class EMPanel(pya.QWidget):
                      self.sources_step, self.names_step, self.boundary_step):
             column.addWidget(step)
 
-        self.table = _table(COLUMNS, "click: highlight; double-click: settings (or create a proposed port); "
+        self.table = _table(COLUMNS, "click: highlight; double-click: settings, or create a port at this cut; "
                             "right-click: more")
         self.table.itemSelectionChanged += self._rows_selected
         self.table.cellDoubleClicked += lambda row, col: self._activate(row)
@@ -298,11 +299,13 @@ class EMPanel(pya.QWidget):
         self.sources_table.cellDoubleClicked += lambda row, col: self._zoom_to(self.source_rows[row].device.bbox)
         column.addWidget(self.sources_table, 1)
         tool = _button("EM Port tool", lambda: self._run(gui.port_tool),
-                       "click a metal edge: via port; Shift+click into a gap: in-plane port")
+                       "click a metal edge: via port; Shift+click into a gap: in-plane port; click a cut at the "
+                       "edge of the EM region: the port there, as a double-click in the table")
         tool.setIcon(pya.QIcon(gui.PORT_ICON))
         self.create_button = _button("Create Proposed Ports", self._create_proposed,
-                                     "ports where the EM region box cuts signal conductors: via ports to the ground "
-                                     "metal at the cut, or, as port walls, in-plane ports on the cut metal")
+                                     "ports where the EM region box cuts signal conductors, one per piece of metal: via "
+                                     "ports to the ground metal at the cut, or, as port walls, in-plane ports on the "
+                                     "cut metal. To choose the cut yourself, double-click it in the table first")
         self.port_walls = pya.QCheckBox("as port walls")
         self.port_walls.setToolTip("proposed ports as in-plane ports on the cut metal, pointing into the region; the "
                                    "export makes those sides gds2palace port walls (PEC at the layout edge, the "
@@ -812,6 +815,7 @@ class EMPanel(pya.QWidget):
     def _fill_table(self, layout, cell, stackup, crossings):
         self.table.setRowCount(0)
         self.rows = []
+        self.crossings = crossings
         ports = collect_ports(layout, cell, stackup=stackup)
         self.shown, self._files = gui.shown_ports(layout, cell, ports, stackup)
         self._file_times = self._times()
@@ -852,15 +856,34 @@ class EMPanel(pya.QWidget):
                                                    f"not in {model.model}. Right-click: Use in the Model Again")
         wall = self.port_walls.isChecked()
         proposed = [c for c in crossings if c.needs(wall)]
-        unground = [c for c in crossings if not c.ground and not c.plane and c.port is None and not c.needs(wall)]
+        # the other cuts of a piece of metal that has a port, or a proposed one: to choose another place
+        same = [c for c in crossings if not c.ground and not c.plane and c.port is None and not c.needs(wall)
+                and (c.group.port is not None or c.group.pick(wall) is not None)]
+        unground = [c for c in crossings if not c.ground and not c.plane and c.port is None and not c.needs(wall)
+                    and c not in same]
+
+        def length(c):
+            return f"{c.edge.length() * layout.dbu:.1f} µm"
+
+        def same_rows(cuts, status):
+            for c in cuts:
+                where = f"{c.piece}: " if c.piece else ""
+                self._add_row(("same", c), ("–", "–", f"{where}{c.name} cut ({c.side} edge, {length(c)})", "",
+                                            status if c.can_port(wall) else status.split(":")[0] +
+                                            ", no ground metal " + ("reaching this side" if wall else "at the cut")))
+
         for c in proposed:
             if c.cut is not None:
                 to = f"port wall at the cut to {c.cut.other(c.piece)} (joined)"
             else:
                 to = f"in-plane, port wall {WALL_OF[c.side]}" if wall else c.ground_layer[1]
             where = f"{c.piece}: " if c.piece else ""
-            self._add_row(("proposed", c), ("–", "–", f"{where}{c.name} cut ({c.side} edge) → {to}",
+            self._add_row(("proposed", c), ("–", "–", f"{where}{c.name} cut ({c.side} edge, {length(c)}) → {to}",
                                             "", "proposed: double-click or Create Proposed Ports"))
+            same_rows([o for o in same if o.group is c.group], "same metal as the cut above: double-click for the port "
+                                                               "here instead")
+        for c in [c for c in same if c.group.port is not None]:
+            same_rows([c], f"same metal as port {c.group.port}: right-click to move the port here or add one")
         no_ground = self.result is not None and not self.result.net
         if unground and no_ground:
             # without any ground, every cut metal counts as signal: one line instead of a long list
@@ -871,9 +894,9 @@ class EMPanel(pya.QWidget):
             for c in unground:
                 where = f"{c.piece}: " if c.piece else ""
                 self._add_row(("cut", c), ("–", "–", f"{where}{c.name} cut ({c.side} edge)", "",
-                                           "signal cut, but no ground metal reaching this side: mark ground or add a "
-                                           "port by hand" if wall else
-                                           "signal cut, but no ground metal at the cut: add a port by hand"))
+                                           "signal cut, but no ground metal reaching this side: mark the ground" if wall else
+                                           "signal cut, but no ground metal at the cut: mark the ground there, or move "
+                                           "the region's edge"))
         self.table.resizeColumnsToContents()
         self.create_button.setText(f"Create {len(proposed)} Proposed Port(s)" if proposed else "Create Proposed Ports")
         self.create_button.setEnabled(bool(proposed))
@@ -1289,8 +1312,43 @@ class EMPanel(pya.QWidget):
         kind, item = self.rows[row]
         if kind == "port":
             self._edit([item])
-        elif kind == "proposed":
-            self._create([item])
+        elif kind in ("proposed", "same"):
+            self.choose_cut(item, checked=True)
+
+    def choose_cut(self, crossing, checked=False):
+        """The port of a piece of metal at this cut (double-click in the table, or a click with the EM Port tool). If
+        another cut of the metal has the port already, only a hint: moving it or adding one is a right-click."""
+        if not checked and not self._up_to_date():
+            return
+        wall = self.port_walls.isChecked()
+        if crossing.can_port(wall) and crossing.group.port is None:
+            self._create([crossing])
+        elif crossing.port is not None:
+            gui._status(f"{crossing.name} cut at the {crossing.side} edge: has port {crossing.port}", 10)
+        elif crossing.group.port is not None:
+            gui._status(f"{crossing.name} cut at the {crossing.side} edge: same metal as port {crossing.group.port}. To "
+                        "move the port here or add one, right-click this cut in the EM panel's table", 10)
+        else:
+            gui._status(f"{crossing.name} cut at the {crossing.side} edge: no ground metal " +
+                        ("reaching this side" if wall or crossing.cut is not None else "at the cut"), 10)
+
+    def cut_at(self, view, point, tol, layers=None):
+        """The Crossing of the last refresh at point (Point in dbu, within tol) for the EM Port tool: a signal cut, not a
+        plane and not ground. The nearest; at the same place first one that can get a port, then the topmost metal.
+        layers: only these (layer keys as tool.visible_layers, a derived metal if one of its operands is), None for all."""
+        if not self.is_open() or self._thermal() or self.result is None or self._view()[0] != view:
+            return None
+        stackup, wall = self.result.stackup, self.port_walls.isChecked()
+        order = {l.key: i for i, l in enumerate(stackup.layers)}        # top to bottom
+
+        def seen(layer):
+            return (layers is None or layer in layers
+                    or (layer in stackup.derived_spec and bool(stackup.sources(layer) & layers)))
+
+        found = [(c.edge.distance_abs(point), not c.can_port(wall), order.get(c.layer, 0), i, c)
+                 for i, c in enumerate(self.crossings) if not c.ground and not c.plane and seen(c.layer)
+                 and c.edge.bbox().enlarged(tol, tol).contains(point)]
+        return min(found)[-1] if found else None
 
     def _context_menu(self, pos):
         row = self.table.rowAt(_get(pos.y))
@@ -1302,7 +1360,8 @@ class EMPanel(pya.QWidget):
             self.table.selectRow(row)
         chosen = [self.rows[r] for r in self._selected_rows()]
         ports = [item for kind, item in chosen if kind == "port"]
-        proposed = [item for kind, item in chosen if kind == "proposed"]
+        wall = self.port_walls.isChecked()
+        cuts = [item for kind, item in chosen if kind in ("proposed", "same") and item.can_port(wall)]
         menu = pya.QMenu(self)
         actions = []
         if ports:
@@ -1327,8 +1386,14 @@ class EMPanel(pya.QWidget):
                 actions.append((up, lambda: self._renumber(port, allowed[k - 1])))
                 actions.append((down, lambda: self._renumber(port, allowed[k + 1])))
                 actions.append((menu.addAction("Set Number..."), lambda: self._ask_number(port, allowed)))
-        if proposed:
-            actions.append((menu.addAction(f"Create {len(proposed)} Port(s)"), lambda: self._create(proposed)))
+        if len(chosen) == 1 and chosen[0][0] == "same" and chosen[0][1].group.port is not None:
+            cut, cv = chosen[0][1], self._view()[1]
+            move = menu.addAction(f"Move Port {cut.group.port} Here")
+            move.setEnabled(movable_port(cv.layout(), cv.cell, cut) is not None)
+            actions.append((move, lambda: self._move_here(cut)))
+        if cuts:
+            actions.append((menu.addAction("Create Port Here" if len(cuts) == 1 else f"Create {len(cuts)} Ports"),
+                            lambda: self._create(cuts)))
         chosen_action = menu.exec_(_get(pya.QCursor.pos))
         for action, handler in actions:
             if chosen_action is not None and chosen_action == action:
@@ -1424,9 +1489,18 @@ class EMPanel(pya.QWidget):
         view, cv = self._view()
         if view is None or not crossings:
             return
-        numbers = gui.create_boundary_ports(view, cv, crossings, self.port_walls.isChecked())
+        numbers = gui.create_boundary_ports(view, cv, crossings, self.port_walls.isChecked(), chosen=True)
         self.refresh()
         gui._status(f"port(s) {', '.join(map(str, numbers))} created at the cut", 10)
+
+    def _move_here(self, crossing):
+        view, cv = self._view()
+        if view is None:
+            return
+        number = gui.move_boundary_port(view, cv, crossing)
+        self.refresh()
+        if number is not None:
+            gui._status(f"port {number} moved to the {crossing.name} cut at the {crossing.side} edge", 10)
 
     def _create_proposed(self):
         if not self._up_to_date():

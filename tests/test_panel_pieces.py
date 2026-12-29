@@ -60,7 +60,7 @@ layout.add_meta_info(pya.LayoutMetaInfo(META_GROUND, json.dumps([[134, um(100), 
 
 _load_settings = gui._load_settings
 gui._load_settings = lambda: dict(_load_settings(), panel_mode="em")
-gui.create_boundary_ports = lambda v, c, crossings, port_wall=False: create_ports(NoUndo(), c.cell, Stackup(STACKUP),
+gui.create_boundary_ports = lambda v, c, crossings, port_wall=False, chosen=False: create_ports(NoUndo(), c.cell, Stackup(STACKUP),
                                                                                crossings, port_wall=port_wall)
 gui.number_pieces = lambda v, c: number_pieces(c.layout(), c.cell)     # no undo manager in batch mode
 EMPanel._view = lambda self: (view, view.active_cellview())

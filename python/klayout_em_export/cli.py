@@ -320,10 +320,35 @@ def cmd_renumber_port(request, layout, cell):
     return save(request, layout, {"moved": {str(src - 200): dst - 200 for src, dst in sorted(mapping.items())}})
 
 
+def _make_boundary_ports(request, cell, stackup, crossings, wall):
+    """The ports 'create' asks for: one per piece of metal, or with 'cuts' on these entries of the listed crossings."""
+    if not request.get("create"):
+        if request.get("cuts") is not None:
+            raise RequestError("'cuts' chooses where 'create': true makes ports: give both")
+        return []
+    z0, cuts = float(request.get("z0", 50)), request.get("cuts")
+    if cuts is None:
+        return create_ports(NoUndo(), cell, stackup, crossings, z0, port_wall=wall)
+    if not isinstance(cuts, list) or not all(isinstance(n, int) and 0 <= n < len(crossings) for n in cuts):
+        raise RequestError(f"'cuts' must be a list of 'cut' numbers of the crossings, 0..{len(crossings) - 1}")
+    chosen = [crossings[n] for n in sorted(set(cuts))]
+    for n in sorted(set(cuts)):
+        if not crossings[n].can_port(wall):
+            raise RequestError(f"no port can be made at cut {n}: {crossings[n].status(wall)}")
+    return create_ports(NoUndo(), cell, stackup, chosen, z0, port_wall=wall, chosen=True)
+
+
+def _same_metal(crossings, crossing):
+    """The 'cut' numbers of the other cuts of the same piece of metal: one port is enough for all of them."""
+    return [i for i, c in enumerate(crossings) if c is not crossing and c.group is crossing.group]
+
+
 def cmd_boundary_ports(request, layout, cell):
     """Signal metals crossing the region's edge ('box', else the EM region): listed, and with 'create': true, via
     ports at those that need one (to the ground metal at the cut), as Create Proposed Ports does; with 'port_wall':
     true, in-plane ports on the cut metal instead (the export then writes those sides as gds2palace port walls).
+    Cuts of one piece of metal ('same_metal') get one port, at the longest one. 'cuts': [numbers] makes the ports at
+    these crossings instead (their 'cut' number in the list without 'create').
     A split region (several boxes, no 'box' given): every piece, and at the cuts one port wall port per piece."""
     stackup = stackup_of(request, layout)
     from klayout_em_export.regions import is_split
@@ -337,10 +362,10 @@ def cmd_boundary_ports(request, layout, cell):
                           region_ports(layout, cell, stackup, box))
     crossings = find_crossings(layout, cell, stackup, clip, ground)
     wall = bool(request.get("port_wall"))
-    created = (create_ports(NoUndo(), cell, stackup, crossings, float(request.get("z0", 50)), port_wall=wall)
-               if request.get("create") else [])
-    result = {"crossings": [{"side": c.side, "metal": c.name, "edge": _dbox(layout, c.edge.bbox()),
-                             "status": c.status(wall)} for c in crossings], "created": created}
+    created = _make_boundary_ports(request, cell, stackup, crossings, wall)
+    result = {"crossings": [{"cut": i, "side": c.side, "metal": c.name, "edge": _dbox(layout, c.edge.bbox()),
+                             "same_metal": _same_metal(crossings, c),
+                             "status": c.status(wall)} for i, c in enumerate(crossings)], "created": created}
     return save(request, layout, result) if created else result
 
 
@@ -357,11 +382,11 @@ def _boundary_ports_pieces(request, layout, cell, stackup):
         ground = check_ground(layout, cell, stackup, piece.box, ground_seeds(layout),
                               piece_ports(layout, cell, stackup, piece, cuts))
         crossings += find_crossings(layout, cell, stackup, piece.box, ground, piece.name, cuts_of(cuts, piece.name))
-    created = (create_ports(NoUndo(), cell, stackup, crossings, float(request.get("z0", 50)), port_wall=wall)
-               if request.get("create") else [])
-    result = {"crossings": [{"piece": c.piece, "side": c.side, "metal": c.name, "edge": _dbox(layout, c.edge.bbox()),
-                             "cut_to": c.cut.other(c.piece) if c.cut else None, "status": c.status(wall)}
-                            for c in crossings], "created": created}
+    created = _make_boundary_ports(request, cell, stackup, crossings, wall)
+    result = {"crossings": [{"cut": i, "piece": c.piece, "side": c.side, "metal": c.name, "edge": _dbox(layout, c.edge.bbox()),
+                             "cut_to": c.cut.other(c.piece) if c.cut else None,
+                             "same_metal": _same_metal(crossings, c), "status": c.status(wall)}
+                            for i, c in enumerate(crossings)], "created": created}
     return save(request, layout, result) if created or request.get("output") else result
 
 

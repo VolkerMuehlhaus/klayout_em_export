@@ -511,11 +511,29 @@ def fill_and_merge():
                         "the density rules.", pya.MessageBox.Ok)
 
 
-def create_boundary_ports(view, cv, crossings, port_wall=False):
+def create_boundary_ports(view, cv, crossings, port_wall=False, chosen=False):
     from .boundary import create_ports
     stackup = read_stackup(stackup_path(cv.layout()))[0]
     backup_original(cv.layout())
-    return create_ports(view, cv.cell, stackup, crossings, port_wall=port_wall)
+    return create_ports(view, cv.cell, stackup, crossings, port_wall=port_wall, chosen=chosen)
+
+
+def move_boundary_port(view, cv, crossing):
+    from .boundary import move_port
+    stackup = read_stackup(stackup_path(cv.layout()))[0]
+    backup_original(cv.layout())
+    return move_port(view, cv.cell, stackup, crossing)
+
+
+def panel_cut_at(view, point, tol, layers=None):
+    """The cut of the EM panel's Ports table at point (dbu, within tol) in view, for the EM Port tool: see
+    EMPanel.cut_at. None without an open panel."""
+    return None if _panel is None else _panel.cut_at(view, point, tol, layers)
+
+
+def create_port_at_cut(crossing):
+    if _panel is not None:
+        _panel.choose_cut(crossing)
 
 
 # ---------- region ----------
