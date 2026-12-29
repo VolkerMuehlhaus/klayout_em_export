@@ -18,7 +18,7 @@ info, so KLayout and the plug-in open it as if the steps were done by hand. The 
 (~/.klayout_em_export.json) is never read or written.
 
 Commands: status, add_via_port, add_inplane_port, set_port, remove_port, renumber_port, boundary_ports, set_region, split_region,
-import_pieces, mark_ground, devices, export, export_thermal. See doc/REFERENCE.md, "Headless use".
+import_pieces, mark_ground, add_label, devices, export, export_thermal. See doc/REFERENCE.md, "Headless use".
 """
 import json
 import os
@@ -446,6 +446,51 @@ def cmd_import_pieces(request, layout, cell):
     devices = layout_devices(layout, cell, stackup, technology_of(request, layout)[0])[0]
     warnings = import_warnings(layout, cell, stackup, imported, devices)
     return save(request, layout, {"pieces": len(imported["pieces"]), "ground_marks": len(seeds), "warnings": warnings})
+
+
+def cmd_add_label(request, layout, cell):
+    """A net label 'text' at 'x', 'y' on the metal there: Create Circuit names the pins of its net after it. 'metal':
+    needed if several metals are drawn there. The text goes on the metal's layer number, with the technology's datatype
+    for labels (IHP: TopMetal2.text = 134/25). Returns the ports that get this name in an export."""
+    from klayout_em_export.connectivity import net_labels, port_net_names, port_nets
+    from klayout_em_export.gui import metals_at_point
+    from klayout_em_export.stackup import split_key
+    stackup = stackup_of(request, layout)
+    technology = technology_of(request, layout)[0]
+    text = str(request.get("text", "")).strip()
+    if not text:
+        raise RequestError("give 'text', the name of the net")
+    try:
+        point = pya.Point(_um(layout, float(request["x"])), _um(layout, float(request["y"])))
+    except (KeyError, TypeError, ValueError):
+        raise RequestError("give 'x' and 'y' (µm), a point on the metal of the net")
+    here = metals_at_point(layout, cell, stackup, point)
+    names, at = ", ".join(name for _, name in here), f"at ({request['x']}, {request['y']})"
+    if request.get("metal"):
+        _metal_layer(stackup, request["metal"])         # a name of the stackup
+        here = [(key, name) for key, name in here if name == request["metal"]]
+        if not here:
+            raise RequestError(f"no {request['metal']} {at}, so the label would name no net" +
+                               (f" (drawn there: {names})" if names else ""))
+    if not here:
+        raise RequestError(f"no metal of the stackup {at}, so the label would name no net")
+    if len(here) > 1:
+        raise RequestError(f"several metals {at}: choose one with 'metal' ({names})")
+    key, metal = here[0]
+    number, own = split_key(key)
+    datatypes = getattr(technology, "NET_LABEL_DATATYPES", None)
+    datatype = datatypes[0] if datatypes else own or 0
+    cell.shapes(layout.layer(number, datatype)).insert(pya.Text(text, pya.Trans(pya.Vector(point.x, point.y))))
+    # the ports that the export names after it (pipeline.export_em), in the same region
+    box = _region_box(request, layout, cell)
+    ports = region_ports(layout, cell, stackup, box)
+    check = check_ground(layout, cell, stackup, None if box is None else box.to_itype(layout.dbu), ground_seeds(layout),
+                         ports)
+    shapes = {}
+    nets = port_nets(ports, check, shapes)
+    named = port_net_names(ports, nets, shapes, net_labels(layout, cell, set(check.metals), datatypes))
+    return save(request, layout, {"text": text, "metal": metal, "layer": f"{number}/{datatype}",
+                                  "ports": sorted(layer - 200 for layer, name in named.items() if name == text)})
 
 
 def cmd_mark_ground(request, layout, cell):

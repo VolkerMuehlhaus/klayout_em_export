@@ -1093,7 +1093,7 @@ class EMPanel(pya.QWidget):
         except ValueError as e:
             sources, blocked = [], str(e)
         kinds, origin, _ = marker_preview(layout, cell, stackup, box, gui._layout_file(layout) or None,
-                                          gui.native_path(gui.layout_value(layout, gui.META_THERMAL_OUTPUT) or ""),
+                                          gui.last_output(layout, thermal=True),
                                           technology)
         own_sources = sum(k == "source" for k in kinds.values())
         own = f", {own_sources} from your layout" if own_sources else ""

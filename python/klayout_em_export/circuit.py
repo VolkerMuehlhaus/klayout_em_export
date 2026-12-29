@@ -423,7 +423,7 @@ def create_circuit():
     view, cv = gui._current()
     portmap = ""
     if cv is not None:
-        gds = gui.layout_value(cv.layout(), gui.META_OUTPUT)
+        gds = gui.last_output(cv.layout())
         candidate = os.path.splitext(gds)[0] + "_portmap.json" if gds else ""
         portmap = candidate if candidate and os.path.isfile(candidate) else ""
     technology = None

@@ -30,6 +30,13 @@ proposal. You choose the cut: double-click it in the Ports table, or click it wi
 the cuts at the edge of the region. **Move Port Here** (right-click) moves the port to another cut later. A line through the
 region or an inductor still gets a port at each end. `boundary_ports` of the headless interface has `same_metal` and `cuts`.
 
+**KLayout finds an export that was made by command.**  
+After an export with the headless interface (`tools/em_cli.py`), Create Circuit didn't fill in the port map, and **Open in
+setupEM** was off. Now the plug-in finds the export next to the layout by its port map. The same holds for thermal exports.
+
+**Net labels by command.**  
+`add_label` of the headless interface sets a net label, which names the pins of the circuit.
+
 **Create Circuit checks that the circuit is stable in the time domain.**  
 The equivalent circuit of the EM model can be accurate in AC and still grow without any input signal in a transient or
 harmonic balance simulation. Create Circuit now checks this for each fit order and takes one that is close and stable. If

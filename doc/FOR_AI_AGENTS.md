@@ -105,6 +105,10 @@ python em_cli.py export gds=em_4.gds $A out=core_em.gds
   other end. Check the returned `metals_at_port` against what the designer asked for.
 - Ground: the plug-in finds it from the via ports. If the summary in `status` shows the wrong net, mark it with
   `mark_ground` (`at` points, or `points` with a metal).
+- Pin names: without a net label in the layout, Create Circuit calls a pin `port<N>`. Set the designer's names before the
+  export with `add_label` (`text`, `x`, `y`, `metal`), and check the returned `ports`. Give `pdk` as for the other
+  commands: it decides the label's datatype.
+- Export next to the layout that you give the designer, from that file: KLayout then finds the export by its port map.
 - `status` again before the export. Fix what `export_checks.problems` and the ports' `problems` say. A port without
   complete settings is exported as a shape but left out of the `.simcfg`.
 - `devices` replaces only the devices that reach into the EM region (`whole=true`: the whole cell). Resistors are
