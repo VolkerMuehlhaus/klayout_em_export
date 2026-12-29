@@ -165,18 +165,65 @@ def _free_for(gds, layout_file):
     base = os.path.splitext(gds)[0]
     if not any(os.path.exists(base + ext) for ext in (".gds", ".simcfg", ".tsimcfg")):
         return True
-    for name in ("_portmap.json", "_thermalmap.json"):
-        try:
-            with open(base + name, encoding="utf-8") as f:
+    return any(_made_from(base + name, layout_file) for name in (PORTMAP, THERMALMAP))
+
+
+PORTMAP, THERMALMAP = "_portmap.json", "_thermalmap.json"     # an export's map: the name of its .gds with this ending
+_map_sources = {}               # {map file: (time and size, its source layout)}: the panel asks at each refresh
+
+
+def _map_source(path):
+    """The layout that a port map or thermal map was made from (its "source"), None if the map doesn't tell."""
+    try:
+        stat = os.stat(path)
+        state = (stat.st_mtime_ns, stat.st_size)
+        if _map_sources.get(path, (None,))[0] != state:
+            _map_sources[path] = (state, None)
+            with open(path, encoding="utf-8") as f:
                 source = json.load(f)["source"]["layout"]
-            if _file_key(source) == _file_key(layout_file):
-                return True
-            # the folder was moved or copied from another computer, together with the export
-            if not os.path.exists(source) and source.replace("\\", "/").split("/")[-1] == os.path.basename(layout_file):
-                return True
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            pass
-    return False
+            _map_sources[path] = (state, source if isinstance(source, str) else None)
+        return _map_sources[path][1]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _made_from(path, layout_file):
+    """Whether the export with this port map or thermal map was made from layout_file."""
+    source = _map_source(path)
+    if not source:
+        return False
+    # or the folder was moved or copied from another computer, together with the export
+    return (_file_key(source) == _file_key(layout_file) or
+            not os.path.exists(source) and source.replace("\\", "/").split("/")[-1] == os.path.basename(layout_file))
+
+
+def _find_export(layout_file, ending):
+    """The newest export (.gds) in the folder of layout_file that was made from it, by its map (ending: PORTMAP or
+    THERMALMAP), else "". """
+    folder, found = os.path.dirname(os.path.abspath(layout_file)), []
+    try:
+        names = [name for name in os.listdir(folder) if name.endswith(ending)]
+    except OSError:
+        return ""
+    for name in names:
+        path = os.path.join(folder, name)
+        gds = path[:-len(ending)] + ".gds"
+        if os.path.isfile(gds) and _made_from(path, layout_file):
+            found.append((os.stat(path).st_mtime_ns, gds))
+    return max(found)[1] if found else ""
+
+
+def last_output(layout, thermal=False):
+    """The .gds of this layout's last EM or thermal export, "" if there was none. The one that the plug-in remembers
+    (layout_value); without one, or if its files are gone, an export next to the layout that was made from it: the
+    headless interface (cli.py) remembers nothing, because it changes neither the layout nor the settings file."""
+    remembered = native_path(layout_value(layout, META_THERMAL_OUTPUT if thermal else META_OUTPUT) or "")
+    base = os.path.splitext(remembered)[0]
+    if os.path.isabs(remembered) and any(os.path.isfile(base + end) for end in (
+            ".gds", ".tsimcfg" if thermal else ".simcfg")):
+        return remembered
+    path = _layout_file(layout)
+    return native_path(_find_export(path, THERMALMAP if thermal else PORTMAP) if path else "") or remembered
 
 
 def _file_key(path):
@@ -972,7 +1019,7 @@ def quick_exit_text(tool, returncode):
 
 def last_simcfg(layout):
     """The .simcfg of this layout's last export, or None if there was none (or it is gone)."""
-    gds = native_path(layout_value(layout, META_OUTPUT) or "")
+    gds = last_output(layout)
     # a path remembered on another machine (D:\... on Linux) is relative here: it must not find a file by chance
     path = os.path.splitext(gds)[0] + ".simcfg" if gds and os.path.isabs(gds) else None
     return path if path and os.path.isfile(path) else None
@@ -980,7 +1027,7 @@ def last_simcfg(layout):
 
 def last_tsimcfg(layout):
     """The .tsimcfg of this layout's last thermal export, or None if there was none (or it is gone)."""
-    gds = native_path(layout_value(layout, META_THERMAL_OUTPUT) or "")
+    gds = last_output(layout, thermal=True)
     path = os.path.splitext(gds)[0] + ".tsimcfg" if gds and os.path.isabs(gds) else None
     return path if path and os.path.isfile(path) else None
 
@@ -1186,7 +1233,7 @@ class ExportDialog(pya.QDialog):
         return self.mode_shapes is not None and self.mode_shapes.isChecked()
 
     def _default_output(self, cv):
-        remembered = native_path(layout_value(self.em_layout, META_OUTPUT) or "")
+        remembered = native_path(layout_value(self.em_layout, META_OUTPUT) or "") or last_output(self.em_layout)
         if writable_output(remembered):     # not a path remembered on another machine
             return remembered
         return default_output(cv.filename() or os.path.join(os.path.expanduser("~"), self.cell.name + ".gds"), "_em.gds")
@@ -1492,7 +1539,8 @@ class ThermalExportDialog(pya.QDialog):
         self._refresh()
 
     def _default_output(self, cv):
-        remembered = native_path(layout_value(self.em_layout, META_THERMAL_OUTPUT) or "")
+        remembered = (native_path(layout_value(self.em_layout, META_THERMAL_OUTPUT) or "") or
+                      last_output(self.em_layout, thermal=True))
         if writable_output(remembered):
             return remembered
         return default_output(cv.filename() or os.path.join(os.path.expanduser("~"), self.cell.name + ".gds"),
@@ -1809,7 +1857,7 @@ def _selected_port_shapes(view, cv):
 def shown_ports(layout, cell, ports, stackup=None):
     """({port layer: pipeline.ShownPort}, [files that this was read from]): the ports ({layer: Port}) of the last export
     with the values of its settings file (.simcfg), which holds the model. ({}, []) without an export."""
-    gds_path = native_path(layout_value(layout, META_OUTPUT) or "")
+    gds_path = last_output(layout) if ports else ""
     if not ports or not gds_path or not os.path.isabs(gds_path):
         return {}, []
     from .regions import is_split

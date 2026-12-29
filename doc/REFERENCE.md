@@ -131,7 +131,10 @@ summary; the arrow shows its details and buttons.
     visible metals cut at the same place it takes one that can get a port, the topmost first.
   - Ports drawn with KLayout's own tools appear on **Refresh**.
 - **Export for EM...** and **Open in setupEM** (the last export of this layout, without exporting again; the button
-  names the program that you chose at the last export).
+  names the program that you chose at the last export). The plug-in remembers the last export of each layout. If it
+  remembers none, or its files are gone, it takes the newest export in the layout's folder that was made from this
+  layout, by the `source` in its port map (thermal exports: thermal map). So an export made with the headless interface
+  is found too: here, in Create Circuit, in the Ports table and in the export dialog. One in another folder is not.
 
 The same steps are in the **EM** menu in the menu bar, in workflow order (the tools are in the toolbar too; a
 tool's how-to is its tooltip and, while it is active, the status bar):
@@ -497,6 +500,7 @@ file or on stdin: `{"command": "status", "gds": "core.gds", ...}`. Coordinates a
 | `import_pieces` | Import Pieces: the EM region boxes with their names, the ground marks and the stackup of an earlier export's .simcfg (`from`); returns the warnings of what no longer fits. |
 | `boundary_ports` | Metals crossing the region's edge; with `create: true`, ports on those that need one (Create Proposed Ports), one per piece of metal: each crossing lists the others of its metal in `same_metal`; `cuts` [numbers] with `create` makes the ports at these crossings instead (`cut` in the list without `create`); with `port_wall: true`, in-plane ports for a port wall. A split region: every piece, and one port wall port per piece at each cut (`cut_to` names the other piece). |
 | `mark_ground` | Ground marks: `points` [[metal, x, y], ...]; `clear: true` removes the earlier ones. |
+| `add_label` | A net label `text` at `x`, `y` on the metal of the net: Create Circuit names the net's pins after it (see Pin names above). `metal` is needed if several metals are drawn there. The text goes on the metal's layer number, with the technology's label datatype (IHP: 134/25 for TopMetal2; generic: the metal's own). Returns the `ports` that get this name in an export of `box`, else the EM region, else the whole cell; an empty list: the label names no port. A place without metal is refused. |
 | `devices` | `action`: `list`, `replace` (`resistors`, default true) or `unreplace`. |
 | `export` | The EM layout `out` (.gds) with its .simcfg and port map, from `box`, else the EM region, else the whole cell (`whole: true` ignores the region). Same result as the export dialog. A split region (several boxes, no `box`): Export All, the whole region and every piece in `<out>_pieces/`; returns the pieces section (`set`) and the warnings (metal close to both sides of a cut, touching REF patches). `changed_ports`: ports changed in the `.simcfg` after the last export stay changed (`keep`, default) or become those of the layout (`layout`); `port_changes` in the result lists what was `kept` and `lost`. |
 | `export_thermal` | The thermal export (see [Thermal export](#thermal-export-setupthermal)) to `out` (.gds), with the `.tsimcfg` and the thermal map, from `box`, else the EM region, else the whole cell. `lvsdb` for the schematic instance names, `resistors`: false to leave the resistors out as heat sources. |
