@@ -93,6 +93,19 @@ Yes. The first time the plug-in changes a layout that has none of its data yet, 
 to `<name>.gds.bak`. An existing `.bak` is never replaced. You can also let KLayout keep backups of every save
 (File > Setup > Application > General).
 
+### "cmim drawn with 6.99 x 6.99 µm, but w x l is 14.08 x 14.08 µm": what now?
+
+The drawn capacitor is wrong, and the EM model would get it. The IHP PDK can redraw a `cmim`, `rppd` or `rhigh` in a
+wrong size when KLayout opens a layout, without a message
+([IHP-Open-PDK issue 1129](https://github.com/IHP-GmbH/IHP-Open-PDK/issues/1129), PDK since April 2026). It calculates the
+size from the stored C or R, which can be an old value. The width and length in the cell's parameters are still right.
+
+Open the properties of the cell, set the parameter **Calculate** to `C` (resistors: `R`), and check width and length. KLayout
+then draws them in this size, also the next time you open the file. If you save the layout without this, the file has the
+wrong shapes.
+
+The plug-in can't check static cells, which have no parameters, and resistors with two or more bends.
+
 ### What is the empty `$$$CONTEXT_INFO$$$` cell other tools show?
 
 KLayout stores the plug-in's meta info (stackup, last export, ground marks) in that hidden cell. KLayout writes it

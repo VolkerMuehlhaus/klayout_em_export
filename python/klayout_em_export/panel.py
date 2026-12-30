@@ -18,7 +18,7 @@ from .connectivity import check_ground, wiring
 from .export import marker_box
 from .lvs import assign_names, read_lvs_devices
 from . import layernames
-from .pipeline import metals_not_in_stackup, stackup_warning
+from .pipeline import metals_not_in_stackup, size_warnings, stackup_warning
 from .pieces import outer_ports, piece_ports, split_state
 from .ports import collect_ports, device_of, export_numbering, export_port_numbers, is_complete, port_problems
 from .regions import cuts_of, is_split
@@ -653,6 +653,8 @@ class EMPanel(pya.QWidget):
         lines += [f"{t} of {d.pcell} {d.id.split('@')[0]} is not connected to any wiring (floats in the EM model)"
                   for d, t in loose]
         lines += [cut_device_text(*c) for c in cut]
+        wrong_sizes = size_warnings(layout, cell, technology, None if clip is None else clip.to_dtype(layout.dbu))
+        lines += wrong_sizes
         lines += [f"REF patches of {a.split('@')[0]} and {b.split('@')[0]} touch: one shared reference"
                   for a, b in touching]
         lines += [f"ports {', '.join(str(n) for _, n in sorted(p.items())) or '(none)'} and the REF patch of "
@@ -667,8 +669,9 @@ class EMPanel(pya.QWidget):
         dies_text = (f"{len(from_dies)} device(s) of the dies, replaced in their own layouts "
                      f"({sum(len(p) for p in from_dies.values())} ports)") if from_dies else ""
         if not devices and not unknown and not orphans:
-            self.devices_step.set(OK if not (touching or loose) else WARN,
-                                  dies_text or ("none" if technology.KLAYOUT_TECHNOLOGIES else "no device support"))
+            none = "none" if technology.KLAYOUT_TECHNOLOGIES else "no device support"
+            self.devices_step.set(OK if not (touching or loose or wrong_sizes) else WARN,
+                                  (dies_text or none) + (", PDK cells drawn in a wrong size" if wrong_sizes else ""))
             return
         parts = [dies_text] if dies_text else []
         if transistors:
@@ -688,6 +691,8 @@ class EMPanel(pya.QWidget):
             parts.append(f"{len(loose)} terminal(s) not connected")
         if cut:
             parts.append(f"{len(cut)} cut by the region")
+        if wrong_sizes:
+            parts.append("PDK cells drawn in a wrong size")
         if orphans:
             parts.append(f"ports of {len(orphans)} device(s) no longer there")
         if no_ref:
@@ -695,7 +700,7 @@ class EMPanel(pya.QWidget):
         # an unreplaced resistor is a warning too: its sheet in the EM model lacks the PDK's width offset and contact
         # end resistance, so its R is too low (Palace: rhigh and rppd by 9 to 13 %, see tests/resistor_palace)
         state = (OK if all(d.replaced for d in devices) and not unknown and not touching and not loose and not cut
-                 and not orphans and not library_note else WARN)
+                 and not wrong_sizes and not orphans and not library_note else WARN)
         if clip is not None and parts and (transistors or resistors or capacitors):
             parts[0] = "in the region: " + parts[0]
         self.devices_step.set(state, ", ".join(parts))

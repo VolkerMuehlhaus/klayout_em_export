@@ -27,6 +27,10 @@ def identify(c, ctx):
     return None, {}, None
 
 
+def wrong_size(c):
+    return None
+
+
 def is_device(name):
     return False
 

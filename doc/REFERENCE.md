@@ -83,6 +83,13 @@ summary; the arrow shows its details and buttons.
     the wiring to the device was cut.
   - A replaced device with only some of its ports in the EM region (or the selection) is reported in the Devices step, in
     the export dialog and in `export_checks` of the headless `status` and `export`: Create Circuit can't put it back.
+  - A PDK cell drawn in another size than its parameters `w` and `l` say is reported in the Devices step, in the export
+    dialog and in `export_checks` of the headless `status` and `export` (for a split region in `warnings`): `cmim`,
+    `rfcmim`, `rsil`, `rppd`, `rhigh`. The PDK's callbacks can redraw such a cell when a file is opened
+    ([IHP-Open-PDK issue 1129](https://github.com/IHP-GmbH/IHP-Open-PDK/issues/1129)); with the parameter `Calculate`
+    set to `C` (resistors: `R`), they leave `w` and `l` alone. Not checked: static cells (no parameters) and resistors
+    with two or more bends, whose stripes the PDK shortens on purpose. The headless commands with `pdk` don't run these
+    callbacks: the cells have their stored size there.
   - Recognition uses the IHP PDK library (SG13G2 or SG13CMOS5L) loaded in KLayout. Without it, KLayout keeps the
     PDK cells as they were saved and lists them as `<defunct>SG13_dev.npn13G2`: the plug-in reads them like static
     device cells, with their saved geometry and stored pcell parameters (the label `Ae=...` if none are stored).

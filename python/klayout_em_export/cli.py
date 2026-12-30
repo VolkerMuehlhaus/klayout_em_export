@@ -39,7 +39,7 @@ from klayout_em_export.locate import (drawn_metals, edge_at, gap_at, metals_at, 
                                       via_layers)
 from klayout_em_export.pipeline import (EM_REGION, META_GROUND, META_STACKUP, NoUndo, export_checks,  # noqa: E402
                                         export_em, layout_devices, metals_not_in_stackup, patch_warnings,
-                                        region_ports)
+                                        region_ports, size_warnings)
 _layout_devices = layout_devices
 from klayout_em_export.port_changes import DROP, KEEP      # noqa: E402
 from klayout_em_export.ports import PROP_KEY, PortSettings, port_problems, is_complete            # noqa: E402
@@ -240,7 +240,8 @@ def cmd_status(request, layout, cell):
                      "missing_library": d.missing_library}
                     for d in devices],
         "unknown_devices": [{"cell": name, "count": n} for name, n in unknown],
-        "export_checks": export_checks(layout, cell, stackup, ports, devices, seeds, box, request["gds"]),
+        "export_checks": export_checks(layout, cell, stackup, ports, devices, seeds, box, request["gds"],
+                                       technology),
     }
 
 
@@ -575,12 +576,13 @@ def cmd_export(request, layout, cell):
         return {"whole": {k: v for k, v in result["whole"].items() if k not in ("port_list", "port_changes")},
                 "set": result["set"], "folder": result["folder"],
                 # the window has the second part in the export dialog, before the export
-                "warnings": result["warnings"] + patch_warnings(layout, cell, stackup, _region_box(request, layout, cell)),
+                "warnings": (result["warnings"] + patch_warnings(layout, cell, stackup, _region_box(request, layout, cell)) +
+                             size_warnings(layout, cell, technology, _region_box(request, layout, cell))),
                 "port_changes": result["port_changes"]}
     box = None if request.get("whole") else _region_box(request, layout, cell)
     ports = region_ports(layout, cell, stackup, box)
     checks = export_checks(layout, cell, stackup, ports, layout_devices(layout, cell, stackup, technology)[0],
-                           seeds, box, request["gds"])
+                           seeds, box, request["gds"], technology)
     if checks["numbering_error"]:
         raise RequestError(checks["numbering_error"])
     result = export_em(layout, cell, stackup, out, technology, box=box, seeds=seeds, layout_file=request["gds"],
