@@ -10,9 +10,9 @@ import pya
 from testpaths import PDK_ROOT
 
 
-def load_pdk(process="sg13g2"):
+def load_pdk(process="sg13g2", coerce=lambda self, layout, v: v):
     """Register the technology and the SG13_dev pcell library of process (sg13g2 or sg13cmos5l), Tcl callbacks
-    bypassed. FileNotFoundError without that PDK (run_all reports the test as skipped)."""
+    bypassed (coerce: what takes their place). FileNotFoundError without that PDK (run_all reports the test as skipped)."""
     pdk = os.path.join(PDK_ROOT, f"ihp-{process}", "libs.tech", "klayout")
     pydir = os.path.join(pdk, "python")
     lyt = os.path.join(pdk, "tech", f"{process}.lyt")
@@ -24,6 +24,6 @@ def load_pdk(process="sg13g2"):
     if not pya.Technology.has_technology(process):
         pya.Technology.create_technology(process).load(lyt)
     import cni.dlo
-    cni.dlo.PCellWrapper.coerce_parameters = lambda self, layout, v: v
+    cni.dlo.PCellWrapper.coerce_parameters = coerce
     importlib.import_module(f"{process}_pycell_lib")  # registers SG13_dev for this technology
     return pya.Library.library_by_name("SG13_dev", process)

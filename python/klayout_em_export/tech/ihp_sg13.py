@@ -49,6 +49,14 @@ HEAT_LAYERS = ((51, 0), (52, 0))    # HeatTrans.drawing, HeatRes.drawing
 EMWIND_LAYER = (33, 0)              # EmWind.drawing: npn emitter window; HeatTrans = each window grown by 0.05 µm
 EMWIND_HEAT_GROW = 0.05             # µm
 POLYRES_LAYER = (128, 0)            # PolyRes.drawing: resistor body; HeatRes = the same rectangles
+MIM_LAYER = (36, 0)                 # MIM.drawing: the plate of a MIM capacitor, w x l
+# pcells whose drawn size is compared with their parameters w and l (wrong_size): the layer that has this size as one
+# rectangle (per stripe of a resistor), and the value of their parameter Calculate with which the PDK's callbacks leave
+# w and l as they are. With another one, the callbacks calculate w or l from the stored C or R, also when a file is
+# opened (PDK since April 2026, IHP-Open-PDK issue 1129): an old C there means a capacitor of another size
+SIZED_PCELLS = {"cmim": (MIM_LAYER, "C"), "rfcmim": (MIM_LAYER, "C"), "rsil": (POLYRES_LAYER, "R"),
+                "rppd": (POLYRES_LAYER, "R"), "rhigh": (POLYRES_LAYER, "R")}
+SIZE_TOLERANCE = 0.011              # µm: the pcells round w and l to the 5 or 10 nm grid
 ACTIV_LAYER = (1, 0)                # Activ.drawing: a MOS gate is GatPoly over Activ
 HEAT_TARGET = "Activ"               # stackup layer whose z range holds the heat sources (thermal export)
 # the heat target layers of gds2palace's IHP stackups (0.10.0): a transistor's heat in the top 40 nm of the silicon,
@@ -138,6 +146,54 @@ def identify(c, ctx):
     if name in MOSFET_PCELLS:
         return name, _mos_size_from_gates(c), None
     return name, {}, None
+
+
+def wrong_size(c):
+    """(pcell name, (w, l) of its parameters, (w, l) as drawn, what to do), all in µm, of a PDK cell that is drawn in
+    another size than its parameters say; None if the size is right or cannot be compared: no parameters (a static
+    cell), or a resistor with two or more bends (the pcell shortens its stripes to make room for the contacts)."""
+    qname = c.qname().replace("<defunct>", "").split("(")[0]
+    if not qname.startswith(LIBRARY + "."):
+        return None
+    decl = c.pcell_declaration()
+    name = decl.name() if decl is not None else qname[len(LIBRARY) + 1:]
+    if name not in SIZED_PCELLS:
+        return None
+    layer, calculate = SIZED_PCELLS[name]
+    values = c.pcell_parameters_by_name()
+    w, l = _microns(values.get("w")), _microns(values.get("l"))
+    li = c.layout().find_layer(*layer)
+    if w is None or l is None or li is None:
+        return None
+    sizes = [(box.width(), box.height()) for box in (s.dbbox() for s in c.shapes(li).each())]
+    if name in RESISTOR_PCELLS:
+        try:
+            if int(values.get("b", 0)) > 1:
+                return None
+        except (TypeError, ValueError):
+            return None
+        # with a bend: its stripes, not the piece that joins them (that one is wider than two stripes)
+        sizes = [size for size in sizes if size[0] < 2 * w] or sizes
+    if not sizes:
+        return None
+    # rfcmim draws w upwards, cmim to the right
+    turned = [(b, a) for a, b in sizes] if name == "rfcmim" else sizes
+    off = lambda size: max(abs(size[0] - w), abs(size[1] - l))
+    drawn = min(turned, key=off)
+    if off(drawn) <= SIZE_TOLERANCE:
+        return None
+    return name, (w, l), drawn, f"set its parameter Calculate to {calculate}"
+
+
+def _microns(value):
+    """A pcell length in µm: '14.08u', '960n', '1.408e-05' (m); a number is in µm already. None if it is no length."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    m = re.fullmatch(r"\s*([0-9.]+(?:[eE][-+]?\d+)?)\s*([mun]?)\s*", str(value))
+    try:
+        return round(float(m.group(1)) * {"": 1e6, "m": 1e3, "u": 1.0, "n": 1e-3}[m.group(2)], 6) if m else None
+    except ValueError:
+        return None
 
 
 def _mos_size_from_gates(c):

@@ -1491,6 +1491,7 @@ Check both before the export.
 | This layout has not been exported yet | Open in setupEM or setupSim needs an export first | press Export for EM... |
 | no 0 Hz point in the .sNp | the EM result has no DC point | start the sweep at 0 Hz ([Frequencies: start at 0](#frequencies-start-at-0)) |
 | the port map has no signal layers (older export) | the export was made with an older plug-in | export again with the current plug-in |
+| cmim (or rppd, rhigh) drawn with ..., but w x l is ... | KLayout redrew the PDK cell in a wrong size when it opened the file | set the cell's parameter Calculate to C (resistors: R), check w and l, and save |
 | only ... is exported, ... is not. Create Circuit can't put this device back | the region cuts a replaced device | enlarge the region so that it holds all ports of the device |
 | these devices do not have all their ports in the EM model | as above, found after the simulation | enlarge the region, then export and simulate again |
 | UNSTABLE in the time domain | the equivalent circuit can grow on its own in transient and harmonic balance | [Fit order and stability](#fit-order-and-stability) |

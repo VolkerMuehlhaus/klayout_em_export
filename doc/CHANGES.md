@@ -4,6 +4,7 @@
 
 - One port for a supply plane that the region cuts several times; you choose the cut (not released yet)
 - Create Circuit checks that the circuit is stable in the time domain, and warns if not (not released yet)
+- A warning when the PDK has redrawn a capacitor or resistor in a wrong size (not released yet)
 - Your port changes in setupEM and setupSim stay when you export again (0.10.0)
 - Open an export in setupSim, the program of gds2sim (0.10.0)
 - Notes for AI agents that help you use the plug-in (0.9.1)
@@ -53,6 +54,11 @@ limit to use. Example: 13 ports at order 12 took 6 minutes and 11 GB of memory. 
 **A warning when the EM region cuts a replaced device.**  
 If only some of a device's ports are in the region, Create Circuit can't put the device back. The EM panel, the export
 dialog and the headless commands now name the device and the missing terminal before you simulate.
+
+**A warning when a capacitor or resistor is drawn in a wrong size.**  
+The IHP PDK can redraw a MIM capacitor (`cmim`) or a resistor (`rppd`, `rhigh`) in a wrong size when KLayout opens a layout,
+without a message. In a 60 GHz amplifier, supply capacitors of 14 and 18 µm became 7 µm. The EM panel, the export dialog
+and the headless commands now compare the drawn size with the cell's parameters and say how to correct it.
 
 ### Changed
 

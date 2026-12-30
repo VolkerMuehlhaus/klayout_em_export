@@ -206,6 +206,9 @@ python tools/spice_wrapper.py core_em_portmap.json core_em_dc.s14p -o core.cir -
   It can take 5 minutes or more and 10 GB of memory: ask the user first.
 - `export_checks` of `status` and `export` names a replaced device that the region cuts. Don't simulate such an export:
   the circuit can't be made from it.
+- `export_checks` (for a split region: `warnings`) also names PDK cells drawn in another size than their parameters say,
+  for example a MIM capacitor. The EM model gets the drawn size: tell the user, and don't simulate before it is
+  corrected ([FAQ](FAQ.md#your-layout-file)).
 - It writes `core.cir` (the subcircuit with the devices) and `core_le.cir` (the EM model as an equivalent circuit),
   and for ngspice and Xyce an xschem symbol and a starter testbench. The fit takes about a minute. Details:
   [Circuit wrapper](REFERENCE.md#circuit-wrapper-ngspice-vacask-xyce-spectre).

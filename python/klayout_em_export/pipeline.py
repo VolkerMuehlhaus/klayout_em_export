@@ -9,6 +9,7 @@ import re
 
 import pya
 
+from . import tech
 from .connectivity import check_ground, net_labels, port_net_names, port_nets
 from .devices import (cut_device_text, cut_devices, device_shapes, devices_in, find_devices, mark_replaced,
                       orphaned_tags, touching_patches, unconnected_terminals)
@@ -111,10 +112,42 @@ def patch_warnings(layout, cell, stackup, box=None):
             for a, b in touching_patches(layout, cell, stackup, _clip(layout, box))]
 
 
-def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, layout_file=None):
-    """What the export dialog reports before the export, as data (devices: those of the whole cell, box: the region):
+def size_warnings(layout, cell, technology, box=None):
+    """Texts about the PDK cells in the region (box: DBox, µm) that are drawn in another size than their parameters say
+    (technology.wrong_size), one per size: the EM model has the drawn one."""
+    wrong = {}
+    for ci in cell.called_cells():
+        found = technology.wrong_size(layout.cell(ci))
+        if found is not None:
+            wrong[ci] = found
+    if not wrong:
+        return []
+    clip = _clip(layout, box)
+    places = {}
+    it = pya.RecursiveInstanceIterator(layout, cell) if clip is None else \
+        pya.RecursiveInstanceIterator(layout, cell, clip, False)
+    it.targets = list(wrong)
+    while not it.at_end():
+        ci = it.inst_cell().cell_index()
+        if ci in wrong:
+            center = layout.cell(ci).bbox().transformed(it.trans() * it.inst_trans()).center()
+            places.setdefault(wrong[ci], []).append((center.x * layout.dbu, center.y * layout.dbu))
+        it.next()
+    size = lambda wl: f"{wl[0]:.5g} x {wl[1]:.5g} µm"
+    texts = []
+    for (name, stored, drawn, remedy), at in sorted(places.items()):
+        x, y = min(at)
+        texts.append(f"{len(at)} x {name} drawn with {size(drawn)}, but w x l is {size(stored)} (at {x:.2f}, {y:.2f}"
+                     f"{', ...' if len(at) > 1 else ''}): the EM model gets the drawn size. The PDK can redraw a cell in a "
+                     f"wrong size when the file is opened; {remedy}")
+    return texts
+
+
+def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, layout_file=None, technology=None):
+    """What the export dialog reports before the export, as data (devices: those of the whole cell, box: the region;
+    technology: None = found from the layout):
     problems: port problems, shorts, unconnected device terminals, devices with only some of their ports in the region,
-    touching REF patches, orphaned device ports (texts;
+    touching REF patches, PDK cells drawn in a wrong size, orphaned device ports (texts;
     not the ports of devices replaced in the designs a layout_file is made from, see devices_replaced_elsewhere);
     left_out: layout port numbers without complete settings (exported as shapes, not in the .simcfg);
     renumbered: [(exported number, layout number)] if the export renumbers, else [];
@@ -126,6 +159,7 @@ def export_checks(layout, cell, stackup, ports, devices, seeds=(), box=None, lay
                  for d, t in unconnected_terminals(layout, devices_in(devices, _clip(layout, box)), check)]
     problems += [cut_device_text(*cut) for cut in cut_devices(devices, ports)]
     problems += patch_warnings(layout, cell, stackup, box)
+    problems += size_warnings(layout, cell, technology or tech.for_layout(layout)[0], box)
     problems += [f"ports of {i.split('@')[0]}: that device is no longer there (moved or deleted); Undo Replace, "
                  "then Replace All" for i in sorted(orphaned_tags(layout, cell, devices,
                                                                   devices_replaced_elsewhere(layout_file)))]
