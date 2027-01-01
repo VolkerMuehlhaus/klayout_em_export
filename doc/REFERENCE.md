@@ -111,7 +111,8 @@ summary; the arrow shows its details and buttons.
     The shapes move to the new layer with their settings and device or cut tags, in every cell.
   - **EM Port tool** starts the tool. **Create Proposed Ports** adds a via port on each signal conductor the EM
     region box cuts: a zero-width line on the box edge, from the signal metal to the ground metal at the cut (the
-    closest in height), from = lower, to = upper, direction Z, Z0 50 Ohm. The export cuts the metal there, so the
+    closest in height), from = lower, to = upper, direction Z, Z0 50 Ohm. Where the ground metal is narrower than
+    the cut conductor, the port is as long as the ground metal (its longest piece under the conductor). The export cuts the metal there, so the
     port sits exactly on the cut. These ports are tagged (GDS property 201 = "boundary"); if the box is moved,
     they are reported as no longer on the edge. Proposals need the EM region box, since the ports are drawn in
     the layout. A metal that covers a whole side of the box (the cut is as long as the side) is a plane, not a port

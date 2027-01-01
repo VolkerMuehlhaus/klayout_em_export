@@ -67,6 +67,7 @@ class Crossing:
         self.grounded_line = False  # on the ground net, but joined to the ground at the cut only far away: a signal
         self.plane = False          # covers the whole side of the box: a plane, no port
         self.ground_layer = None    # (layer key, name) of the ground metal at the cut, for a signal crossing
+        self.port_edge = None       # the part of edge that lies over that ground metal (a via port goes there), if shorter
         self.wall_ground = False    # ground metal reaches this side of the box (any metal): enough for a port wall
         self.port = None            # number of a port already on this crossing
         self.piece = None           # name of the piece checked (several EM region boxes), else None
@@ -130,6 +131,23 @@ def _sides(box):
 def _line(edge):
     """The crossing as a Region a touching test can use (a zero-width line grown by 1 dbu)."""
     return pya.Region(edge.bbox().enlarged(1, 1))
+
+
+def _over(edge, region):
+    """The longest part of edge that region lies at, as an Edge; None if that is the whole edge or nothing. A via port
+    must end on metal at both ends, and the ground metal at a cut can be narrower than the cut metal."""
+    e = edge.bbox()
+    along_x = e.height() == 0
+    best = None
+    for polygon in (region & _line(edge)).merged().each():
+        b = polygon.bbox()
+        low, high = (max(b.left, e.left), min(b.right, e.right)) if along_x else (max(b.bottom, e.bottom), min(b.top, e.top))
+        if high > low and (best is None or high - low > best[1] - best[0]):
+            best = (low, high)
+    if best is None or best[1] - best[0] >= edge.length():
+        return None
+    low, high = best
+    return pya.Edge(low, e.bottom, high, e.bottom) if along_x else pya.Edge(e.left, low, e.left, high)
 
 
 def _lies_on(port_box, edge):
@@ -254,6 +272,7 @@ def find_crossings(layout, cell, stackup, box, ground, piece=None, cuts=()):
                         mid = (z[layer][1] + z[layer][2]) / 2
                         best = min(candidates, key=lambda l: abs((z[l][1] + z[l][2]) / 2 - mid) if z.get(l) else 1e9)
                         crossing.ground_layer = (best, ground.names[best])
+                        crossing.port_edge = _over(edge, ground.net[best])
                 out.append(crossing)
     _group_cuts(ground, out, layout.dbu)
     return out
@@ -348,7 +367,9 @@ def _draw_port(cell, layer, crossing, settings):
     props = [[PROP_KEY, settings.encode()], [BOUNDARY_KEY, "boundary"]]
     if crossing.cut is not None:
         props.append([OWNER_KEY, crossing.piece])
-    cell.shapes(layout.layer(layer, 0)).insert(crossing.edge.bbox(), layout.properties_id(props))
+    # a via port only where the ground metal is: it must end on metal at both ends
+    edge = crossing.port_edge if settings.is_via and crossing.port_edge is not None else crossing.edge
+    cell.shapes(layout.layer(layer, 0)).insert(edge.bbox(), layout.properties_id(props))
 
 
 def create_ports(view, cell, stackup, crossings, z0=50.0, port_wall=False, chosen=False):

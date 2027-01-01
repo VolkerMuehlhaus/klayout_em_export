@@ -72,6 +72,8 @@ and the headless commands now compare the drawn size with the cell's parameters 
 
 ### Fixed
 
+- A proposed via port at a cut ran along the whole cut line, also where the ground metal there is narrower. It is now
+  as long as the ground metal: a solver that needs metal at both ends of a port refused such a model.
 - A cut metal counted as having a port when the port of another line lay over it, on other metals. It got no proposal.
 - With **as port walls**, a port that ended at a corner of the region made the neighbouring side a port wall too.
 - The user's guide and the FAQ said to place a port with the EM Port tool at a cut without ground metal. That can't work:
