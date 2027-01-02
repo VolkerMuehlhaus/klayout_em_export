@@ -2,9 +2,9 @@
 
 ## Highlights
 
-- One port for a supply plane that the region cuts several times; you choose the cut (not released yet)
-- Create Circuit checks that the circuit is stable in the time domain, and warns if not (not released yet)
-- A warning when the PDK has redrawn a capacitor or resistor in a wrong size (not released yet)
+- One port for a supply plane that the region cuts several times; you choose the cut (0.11.0)
+- Create Circuit checks that the circuit is stable in the time domain, and warns if not (0.11.0)
+- A warning when the PDK has redrawn a capacitor or resistor in a wrong size (0.11.0)
 - Your port changes in setupEM and setupSim stay when you export again (0.10.0)
 - Open an export in setupSim, the program of gds2sim (0.10.0)
 - Notes for AI agents that help you use the plug-in (0.9.1)
@@ -21,7 +21,7 @@
 - Split a large region into pieces; port walls (0.3.0)
 - Thermal export (0.3.0)
 
-## Not released yet
+## 0.11.0 (2 January 2027)
 
 ### New
 
